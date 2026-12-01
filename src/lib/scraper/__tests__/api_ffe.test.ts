@@ -497,6 +497,7 @@ describe("API_FFE_TESTS ported to Vitest", () => {
     expect(ok).toBe(true);
   });
 
+  //console.log(process.env.RUN_LIVE_TESTS)
   it.runIf(shouldRunLive)(
     "runs full test_ALL suite against live FFE server when RUN_LIVE_TESTS=true",
     async () => {
