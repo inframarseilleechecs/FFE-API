@@ -243,30 +243,30 @@ export function EquipmentCatalogPanel({
         </form>
       )}
 
-      {/* Tableau compact 6 colonnes fidèle à l'Excel */}
+      {/* Tableau compact 6 colonnes fidèle à l'Excel (sans scroll horizontal sur desktop) */}
       <div className="overflow-x-auto max-h-[75vh] overflow-y-auto">
         <table className="w-full text-xs border-collapse">
           <thead className="sticky top-0 z-10 bg-cyan-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200">
             <tr>
-              <th className="py-2 px-2 text-left border-r border-slate-200/80 dark:border-slate-700/80">
+              <th className="py-1.5 px-1.5 text-left border-r border-slate-200/80 dark:border-slate-700/80">
                 Type
               </th>
-              <th className="py-2 px-2 text-left border-r border-slate-200/80 dark:border-slate-700/80">
+              <th className="py-1.5 px-1.5 text-left border-r border-slate-200/80 dark:border-slate-700/80">
                 Produit
               </th>
-              <th className="py-2 px-1.5 text-center border-r border-slate-200/80 dark:border-slate-700/80 whitespace-nowrap">
-                Stock actuel
+              <th className="py-1.5 px-1 text-center border-r border-slate-200/80 dark:border-slate-700/80 leading-tight w-14">
+                Stock<br />actuel
               </th>
-              <th className="py-2 px-1.5 text-center border-r border-slate-200/80 dark:border-slate-700/80 whitespace-nowrap">
+              <th className="py-1.5 px-1 text-center border-r border-slate-200/80 dark:border-slate-700/80 leading-tight w-12">
                 Entrée
               </th>
-              <th className="py-2 px-1.5 text-center border-r border-slate-200/80 dark:border-slate-700/80 bg-emerald-100/80 dark:bg-emerald-900/40 text-emerald-900 dark:text-emerald-200 whitespace-nowrap">
+              <th className="py-1.5 px-1 text-center border-r border-slate-200/80 dark:border-slate-700/80 bg-emerald-100/80 dark:bg-emerald-900/40 text-emerald-900 dark:text-emerald-200 leading-tight w-12">
                 Sortie
               </th>
-              <th className="py-2 px-1.5 text-center whitespace-nowrap">
-                Nouveau stock
+              <th className="py-1.5 px-1 text-center leading-tight w-14">
+                Nouveau<br />stock
               </th>
-              {canManage && <th className="py-2 px-1 w-7"></th>}
+              {canManage && <th className="py-1.5 px-0.5 w-7"></th>}
             </tr>
           </thead>
 
@@ -303,18 +303,21 @@ export function EquipmentCatalogPanel({
                           className="group hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
                         >
                           {/* Type de produit */}
-                          <td className="py-1.5 px-2 font-semibold text-slate-700 dark:text-slate-300 border-r border-slate-100 dark:border-slate-800 whitespace-nowrap">
+                          <td className="py-1.5 px-1.5 font-semibold text-slate-700 dark:text-slate-300 border-r border-slate-100 dark:border-slate-800 whitespace-nowrap">
                             {CATEGORY_LABEL[item.category]}
                           </td>
 
                           {/* Nom du produit */}
-                          <td className="py-1.5 px-2 text-slate-800 dark:text-slate-100 border-r border-slate-100 dark:border-slate-800 whitespace-nowrap">
+                          <td
+                            title={item.type}
+                            className="py-1.5 px-1.5 text-slate-800 dark:text-slate-100 border-r border-slate-100 dark:border-slate-800 max-w-[140px] truncate"
+                          >
                             {item.type}
                           </td>
 
                           {/* Stock actuel (rouge clair si alerte stock bas, éditable inline au clic) */}
                           <td
-                            className={`py-1 px-1.5 text-center border-r border-slate-100 dark:border-slate-800 tabular-nums ${
+                            className={`py-1 px-1 text-center border-r border-slate-100 dark:border-slate-800 tabular-nums ${
                               item.isLowStock
                                 ? "bg-rose-100/90 text-rose-800 font-bold dark:bg-rose-500/20 dark:text-rose-300"
                                 : "text-slate-700 dark:text-slate-200"
@@ -359,7 +362,7 @@ export function EquipmentCatalogPanel({
                           </td>
 
                           {/* Quantité entrée (éditable inline au clic) */}
-                          <td className="py-1 px-1.5 text-center border-r border-slate-100 dark:border-slate-800 tabular-nums text-slate-600 dark:text-slate-300">
+                          <td className="py-1 px-1 text-center border-r border-slate-100 dark:border-slate-800 tabular-nums text-slate-600 dark:text-slate-300">
                             {isEditingIn ? (
                               <input
                                 type="number"
@@ -399,13 +402,13 @@ export function EquipmentCatalogPanel({
                           </td>
 
                           {/* Quantité sortie (colonne verte calculée en direct sur la saison) */}
-                          <td className="py-1.5 px-1.5 text-center border-r border-slate-100 dark:border-slate-800 bg-emerald-100/80 dark:bg-emerald-500/20 text-emerald-950 dark:text-emerald-200 font-bold tabular-nums">
+                          <td className="py-1.5 px-1 text-center border-r border-slate-100 dark:border-slate-800 bg-emerald-100/80 dark:bg-emerald-500/20 text-emerald-950 dark:text-emerald-200 font-bold tabular-nums">
                             {item.nbDistributed}
                           </td>
 
                           {/* Nouveau stock = Stock actuel + Entrée - Sortie */}
                           <td
-                            className={`py-1.5 px-1.5 text-center font-bold tabular-nums ${
+                            className={`py-1.5 px-1 text-center font-bold tabular-nums ${
                               item.stockRemaining <= 0
                                 ? "text-rose-600 dark:text-rose-400"
                                 : item.isLowStock
@@ -418,7 +421,7 @@ export function EquipmentCatalogPanel({
 
                           {/* Suppression protégée (DELETE IF NEVER USED) */}
                           {canManage && (
-                            <td className="py-1 px-1 text-center">
+                            <td className="py-1 px-0.5 text-center w-7">
                               {item.canDelete ? (
                                 <button
                                   type="button"
