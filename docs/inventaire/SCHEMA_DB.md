@@ -151,3 +151,13 @@ SELECT to_regclass('public.inventory_seasons') AS inventory_seasons,
 ```
 
 En cas de succès, les trois colonnes doivent retourner un nom de table (et non `NULL`).
+
+---
+
+## 7. Évolutions v1.3 (Alignement strict sur le Google Sheet club)
+
+- **4 catégories d'équipements** : `POLO`, `VESTE`, `SOFTSHELL`, `DIVERS` (contrainte `CHECK` mise à jour de manière idempotente lors de `npm run db:migrate`).
+- **Colonne `equipment_items.quantity_in`** (`Quantité entrée`) : suit les réassorts reçus en cours de saison.
+- **Formule live par saison** : `Nouveau stock = Stock actuel (quantity_since_last_inventory) + Quantité entrée (quantity_in) - Quantité sortie (nb_distributed sur la saison sélectionnée)`.
+- **Attribution directe** : sélectionner un équipement pour un adhérent incrémente immédiatement `Quantité sortie` sur la saison active (plus d'étape intermédiaire *À remettre / Distribué*).
+- **Table `equipment_members`** : ajout de `softshell_item_id` (avec `ON DELETE RESTRICT`) et `softshell_distributed`. L'interface principale affiche strictement les 6 colonnes du fichier club : `Nom`, `Prénom`, `Polo`, `Veste`, `SoftShell`, `Divers`.
