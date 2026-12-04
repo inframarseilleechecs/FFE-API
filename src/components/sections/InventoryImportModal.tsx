@@ -35,6 +35,7 @@ export function InventoryImportModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<InventoryImportPreview | null>(null);
+  const [importStocks, setImportStocks] = useState(true);
   const [statusFilter, setStatusFilter] = useState<PreviewStatusFilter>("ALL");
   const [commitResult, setCommitResult] = useState<{
     created: number;
@@ -84,6 +85,8 @@ export function InventoryImportModal({
           mode: "commit",
           seasonYear,
           rows: preview.rows,
+          importStocks: importStocks && Boolean(preview.detectedStocks?.length),
+          stocks: preview.detectedStocks || [],
         }),
       });
       const data = await res.json();
@@ -182,7 +185,7 @@ export function InventoryImportModal({
                       Glissez-déposez votre fichier .xlsx ou .csv ici, ou cliquez pour parcourir
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400 max-w-lg">
-                      Colonnes détectées automatiquement : <strong>Prénom</strong>, <strong>Nom</strong> (ou <em>Nom &amp; Prénom</em>), <strong>Date de naissance</strong>, <strong>Paiement</strong>, <strong>Polo</strong>, <strong>Veste</strong>, <strong>Divers</strong>. Les équipements importés sont marqués <em>À remettre</em> par défaut.
+                      Colonnes détectées automatiquement : <strong>Nom</strong>, <strong>Prénom</strong>, <strong>Polo</strong>, <strong>Veste</strong>, <strong>SoftShell</strong>, <strong>Divers</strong> — ainsi que le bloc optionnel <em>Stocks des équipements</em> du fichier club.
                     </p>
                   </div>
                 )}
@@ -256,6 +259,22 @@ export function InventoryImportModal({
                 </div>
               </div>
 
+              {/* Bloc Stocks des équipements détecté dans le fichier Excel */}
+              {preview.detectedStocks && preview.detectedStocks.length > 0 && (
+                <label className="flex items-center gap-2.5 p-3 rounded-xl bg-sky-500/10 border border-sky-500/25 text-xs text-sky-900 dark:text-sky-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={importStocks}
+                    onChange={(e) => setImportStocks(e.target.checked)}
+                    className="rounded border-sky-400 text-sky-600 focus:ring-sky-500"
+                  />
+                  <span>
+                    <strong>{preview.detectedStocks.length} produit(s)</strong> détecté(s) dans le tableau{" "}
+                    <em>Stocks des équipements</em> — mettre à jour le catalogue de stocks lors de l&apos;import
+                  </span>
+                </label>
+              )}
+
               {/* Alerte Articles Inconnus */}
               {preview.unknownItems.length > 0 && (
                 <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs space-y-1.5">
@@ -313,10 +332,9 @@ export function InventoryImportModal({
                     <tr className="text-[11px] uppercase text-slate-600 dark:text-slate-300">
                       <th className="px-3 py-2 font-bold">Ligne</th>
                       <th className="px-3 py-2 font-bold">Statut</th>
-                      <th className="px-3 py-2 font-bold">Membre</th>
-                      <th className="px-3 py-2 font-bold">Naissance</th>
-                      <th className="px-3 py-2 font-bold">Paiement</th>
-                      <th className="px-3 py-2 font-bold">Polo / Veste / Divers</th>
+                      <th className="px-3 py-2 font-bold">Nom</th>
+                      <th className="px-3 py-2 font-bold">Prénom</th>
+                      <th className="px-3 py-2 font-bold">Polo / Veste / SoftShell / Divers</th>
                       <th className="px-3 py-2 font-bold">Détails</th>
                     </tr>
                   </thead>
@@ -342,45 +360,38 @@ export function InventoryImportModal({
                           )}
                         </td>
                         <td className="px-3 py-2 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
-                          {r.lastname || "—"} {r.firstname || "—"}
+                          {r.lastname || "—"}
                           {r.isDuplicateInFile && (
                             <span className="ml-1.5 inline-flex items-center gap-0.5 text-[10px] text-amber-600">
                               <Copy className="w-3 h-3" /> Doublon
                             </span>
                           )}
                         </td>
-                        <td className="px-3 py-2 whitespace-nowrap text-slate-600 dark:text-slate-300">
-                          {r.birthDate || "—"}
+                        <td className="px-3 py-2 whitespace-nowrap text-slate-700 dark:text-slate-300">
+                          {r.firstname || "—"}
                         </td>
-                        <td className="px-3 py-2 whitespace-nowrap">
-                          {r.paymentOk ? "OK" : "Non"}
-                        </td>
-                        <td className="px-3 py-2 text-[11px] space-y-0.5">
+                        <td className="px-3 py-2 text-[11px] flex flex-wrap gap-1">
                           {r.poloLabel && (
-                            <div>
-                              <span className="font-semibold">P:</span> {r.poloLabel}{" "}
-                              <span className="text-slate-400">
-                                ({r.poloDistributed ? "Distribué" : "À remettre"})
-                              </span>
-                            </div>
+                            <span className="px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-700 dark:text-sky-300 font-medium">
+                              P: {r.poloLabel}
+                            </span>
                           )}
                           {r.vesteLabel && (
-                            <div>
-                              <span className="font-semibold">V:</span> {r.vesteLabel}{" "}
-                              <span className="text-slate-400">
-                                ({r.vesteDistributed ? "Distribuée" : "À remettre"})
-                              </span>
-                            </div>
+                            <span className="px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-medium">
+                              V: {r.vesteLabel}
+                            </span>
+                          )}
+                          {r.softshellLabel && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-300 font-medium">
+                              S: {r.softshellLabel}
+                            </span>
                           )}
                           {r.diversLabel && (
-                            <div>
-                              <span className="font-semibold">D:</span> {r.diversLabel}{" "}
-                              <span className="text-slate-400">
-                                ({r.diversDistributed ? "Distribué" : "À remettre"})
-                              </span>
-                            </div>
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-medium">
+                              D: {r.diversLabel}
+                            </span>
                           )}
-                          {!r.poloLabel && !r.vesteLabel && !r.diversLabel && (
+                          {!r.poloLabel && !r.vesteLabel && !r.softshellLabel && !r.diversLabel && (
                             <span className="text-slate-400">—</span>
                           )}
                         </td>

@@ -10,6 +10,7 @@ import {
   parseInventoryExcelBuffer,
   parseExcelBirthDate,
   parseExcelBoolean,
+  repairExcelDateSize,
   CatalogItemRef,
 } from "../inventory_excel";
 
@@ -381,5 +382,62 @@ describe("Inventory Excel Parser & Pre-Visualizer (18 tests)", () => {
     expect(preview.rows[1].status).toBe("WARNING");
     expect(preview.rows[2].status).toBe("ERROR");
     expect(preview.unknownItems).toEqual([{ category: "POLO", rawValue: "Polo Inconnu", count: 1 }]);
+  });
+
+  // --- BLOC 6 : Format réel club (SoftShell, dates-tailles Excel, Stocks côte à côte) ---
+
+  it("19. détecte SoftShell, tolère '5-6' -> '5-6 ans' et associe 'x'/'*' dans Sac à 'Sac à dos'", () => {
+    const clubCatalog: CatalogItemRef[] = [
+      { id: 10, category: "POLO", type: "5-6 ans" },
+      { id: 11, category: "SOFTSHELL", type: "Softshell 8 ans" },
+      { id: 12, category: "DIVERS", type: "Sac à dos" },
+    ];
+    const preview = parseInventoryRows(
+      [
+        { Nom: "Tosi", Prénom: "Joseph", Polo: "5-6", SoftShell: "Softshell 8 ans", Sac: "x" },
+      ],
+      clubCatalog
+    );
+    expect(preview.detectedColumns.softshell).toBe("SoftShell");
+    expect(preview.rows[0]).toMatchObject({
+      status: "VALID",
+      poloItemId: 10,
+      softshellItemId: 11,
+      diversItemId: 12,
+    });
+  });
+
+  it("20. répare les tailles corrompues en dates par Excel (2024-06-05 -> 5-6 ans, 2024-08-07 -> 7-8 ans)", () => {
+    expect(repairExcelDateSize("2024-06-05")).toBe("5-6 ans");
+    expect(repairExcelDateSize("2024-08-07")).toBe("7-8 ans");
+    expect(repairExcelDateSize("2024-10-09")).toBe("9-10 ans");
+    expect(repairExcelDateSize("2025-11-09")).toBe("9-11 ans");
+    expect(repairExcelDateSize("M")).toBe("M");
+  });
+
+  it("21. extrait le bloc 'Stocks des équipements' côte à côte d'un fichier Excel club", () => {
+    const clubSheet = [
+      ["Nom", "Prénom", "Polo", "Veste", "SoftShell", "Divers", "", "Type de produit", "Nom du produit", "Stock actuel", "Quantité entrée", "Quantité sortie", "Nouveau stock"],
+      ["Bouchard", "Adrien", "9-10 ans", "9-11 ans", "", "", "", "Polo", "9-10 ans", 69, "", 56, 13],
+      ["TOSI", "Joseph", "7-8 ans", "7-8 ans", "", "Sac à dos", "", "Polo", "7-8 ans", 68, 10, 47, 31],
+      ["", "", "", "", "", "", "", "Veste", "9-11 ans", 56, 7, 39, 24],
+      ["", "", "", "", "", "", "", "Veste", "7-8 ans", 50, "", 45, 5],
+      ["", "", "", "", "", "", "", "Divers", "Sac à dos", 248, "", 92, 156],
+    ];
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet(clubSheet);
+    XLSX.utils.book_append_sheet(wb, ws, "202526");
+    const buffer = XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
+
+    const preview = parseInventoryExcelBuffer(buffer, []);
+    expect(preview.detectedStocks).toHaveLength(5);
+    expect(preview.detectedStocks?.[1]).toEqual({
+      category: "POLO",
+      type: "7-8 ans",
+      quantitySinceLastInventory: 68,
+      quantityIn: 10,
+    });
+    expect(preview.unknownItems).toEqual([]);
   });
 });
