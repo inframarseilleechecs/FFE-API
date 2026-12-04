@@ -80,6 +80,9 @@ export function InventorySection() {
   const [showMemberModal, setShowMemberModal] = useState(false);
   const [memberForm, setMemberForm] = useState<MemberFormState>(EMPTY_MEMBER_FORM);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [memberToDelete, setMemberToDelete] = useState<EquipmentMemberRecord | null>(null);
+  const [deletingMember, setDeletingMember] = useState(false);
+  const [showLowStockPopover, setShowLowStockPopover] = useState(false);
 
   const notify = (type: "success" | "error", message: string) => {
     setFeedback({ type, message });
@@ -162,6 +165,7 @@ export function InventorySection() {
   }, [items]);
 
   const summary = useMemo(() => computeInventorySummary(members, items), [members, items]);
+  const lowStockItems = useMemo(() => items.filter((i) => i.isLowStock), [items]);
   const filteredMembers = useMemo(
     () => filterInventoryMembers(members, searchQuery),
     [members, searchQuery]
@@ -293,12 +297,11 @@ export function InventorySection() {
     }
   };
 
-  const handleDeleteMember = async (member: EquipmentMemberRecord) => {
-    if (!canManage) return;
+  const confirmDeleteMember = async () => {
+    if (!canManage || !memberToDelete) return;
+    const member = memberToDelete;
     const displayName = `${member.lastname} ${member.firstname}`.trim();
-    if (!window.confirm(`Supprimer "${displayName}" de la saison ${formatSeasonTabLabel(selectedYear)} ?`)) {
-      return;
-    }
+    setDeletingMember(true);
     try {
       const res = await fetch(`/api/inventory/members/${member.id}`, { method: "DELETE" });
       const data = await res.json();
@@ -306,11 +309,14 @@ export function InventorySection() {
         notify("error", data.error || "Erreur lors de la suppression.");
         return;
       }
+      setMemberToDelete(null);
       setMembers((prev) => prev.filter((m) => m.id !== member.id));
       await refreshStocksOnly(selectedYear);
       notify("success", `${displayName} supprimé.`);
     } catch {
       notify("error", "Erreur réseau lors de la suppression.");
+    } finally {
+      setDeletingMember(false);
     }
   };
 
@@ -404,9 +410,9 @@ export function InventorySection() {
           )}
         </div>
 
-        {/* Centre : Recherche rapide + mini compteurs */}
-        <div className="flex items-center gap-2.5 flex-1 min-w-[200px] max-w-md">
-          <div className="relative flex-1">
+        {/* Centre : Recherche rapide + compteurs lisibles */}
+        <div className="flex items-center gap-3 flex-1 min-w-[220px] flex-wrap sm:flex-nowrap">
+          <div className="relative flex-1 min-w-[180px] max-w-xs">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -417,45 +423,82 @@ export function InventorySection() {
             />
           </div>
 
-          <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
-            <span>{summary.totalMembers} adh.</span>
-            <span>·</span>
-            <span className="text-emerald-700 dark:text-emerald-400">
-              {summary.totalDistributed} sorties
+          <div className="flex items-center gap-2 text-xs font-semibold whitespace-nowrap">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/70 dark:border-slate-700/70">
+              <Users className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+              {summary.totalMembers} {summary.totalMembers > 1 ? "adhérents" : "adhérent"}
             </span>
-            {summary.lowStockCount > 0 && (
-              <>
-                <span>·</span>
-                <span className="inline-flex items-center gap-0.5 text-rose-600 dark:text-rose-400">
-                  <AlertTriangle className="w-3 h-3" />
-                  {summary.lowStockCount}
-                </span>
-              </>
+
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+              <Package className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              {summary.totalDistributed} {summary.totalDistributed > 1 ? "sorties" : "sortie"}
+            </span>
+
+            {lowStockItems.length > 0 && (
+              <div
+                className="relative group"
+                onMouseLeave={() => setShowLowStockPopover(false)}
+              >
+                <button
+                  type="button"
+                  onClick={() => setShowLowStockPopover((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/25 transition-colors cursor-help"
+                  aria-expanded={showLowStockPopover}
+                >
+                  <AlertTriangle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                  <span>
+                    {lowStockItems.length} {lowStockItems.length > 1 ? "stocks bas" : "stock bas"}
+                  </span>
+                </button>
+
+                {/* Popover détaillant chaque article en alerte de stock bas */}
+                <div
+                  className={`${
+                    showLowStockPopover ? "block" : "hidden group-hover:block"
+                  } absolute left-0 sm:left-auto sm:right-0 top-full mt-1.5 w-64 z-30 rounded-xl bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/60 shadow-xl p-3 text-left`}
+                >
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-rose-700 dark:text-rose-400 uppercase tracking-wide pb-2 mb-2 border-b border-slate-100 dark:border-slate-800">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    Alertes stock bas ({lowStockItems.length})
+                  </div>
+                  <ul className="space-y-1.5 max-h-48 overflow-y-auto">
+                    {lowStockItems.map((item) => (
+                      <li
+                        key={item.id}
+                        className="flex items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="text-slate-700 dark:text-slate-200 truncate font-medium">
+                          {item.type}
+                        </span>
+                        <span
+                          className={`shrink-0 px-1.5 py-0.5 rounded text-[11px] font-bold tabular-nums ${
+                            item.stockRemaining <= 0
+                              ? "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300"
+                              : "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300"
+                          }`}
+                        >
+                          reste {item.stockRemaining}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
             )}
           </div>
         </div>
 
-        {/* Droite : Actions compactes */}
+        {/* Droite : Actions globales (Importer Excel + Actualiser) */}
         <div className="flex items-center gap-1.5">
           {canManage && (
-            <>
-              <button
-                type="button"
-                onClick={() => setShowImportModal(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                Importer Excel
-              </button>
-              <button
-                type="button"
-                onClick={openCreateMemberModal}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-marseille-600 hover:bg-marseille-700 text-white transition-colors"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Adhérent
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => setShowImportModal(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Importer Excel
+            </button>
           )}
           <button
             type="button"
@@ -537,15 +580,32 @@ export function InventorySection() {
             mobileTab === "stocks" ? "hidden xl:block" : "block"
           }`}
         >
+          {/* Bandeau émeraude aligné avec "Stocks des équipements" à droite */}
+          <div className="bg-emerald-700 dark:bg-emerald-800 text-white px-3.5 py-2 flex items-center justify-between">
+            <span className="text-xs font-extrabold tracking-wide uppercase">
+              Adhérents · {formatSeasonTabLabel(selectedYear)}
+            </span>
+            {canManage && (
+              <button
+                type="button"
+                onClick={openCreateMemberModal}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-white/15 hover:bg-white/25 transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Adhérent
+              </button>
+            )}
+          </div>
+
           <div className="overflow-x-auto max-h-[75vh] overflow-y-auto">
             <table className="w-full text-xs border-collapse">
-              <thead className="sticky top-0 z-10 bg-emerald-800 dark:bg-emerald-900 text-white text-[11px] font-bold">
+              <thead className="sticky top-0 z-10 bg-emerald-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-emerald-950 dark:text-slate-200 text-[11px] font-bold">
                 <tr>
-                  <th className="py-2 px-2.5 text-left border-r border-emerald-700/60">Nom</th>
-                  <th className="py-2 px-2.5 text-left border-r border-emerald-700/60">Prénom</th>
-                  <th className="py-2 px-2 text-center border-r border-emerald-700/60">Polo</th>
-                  <th className="py-2 px-2 text-center border-r border-emerald-700/60">Veste</th>
-                  <th className="py-2 px-2 text-center border-r border-emerald-700/60">SoftShell</th>
+                  <th className="py-2 px-2.5 text-left border-r border-slate-200/80 dark:border-slate-700/80">Nom</th>
+                  <th className="py-2 px-2.5 text-left border-r border-slate-200/80 dark:border-slate-700/80">Prénom</th>
+                  <th className="py-2 px-2 text-center border-r border-slate-200/80 dark:border-slate-700/80">Polo</th>
+                  <th className="py-2 px-2 text-center border-r border-slate-200/80 dark:border-slate-700/80">Veste</th>
+                  <th className="py-2 px-2 text-center border-r border-slate-200/80 dark:border-slate-700/80">SoftShell</th>
                   <th className="py-2 px-2 text-center">Divers</th>
                   {canManage && <th className="py-2 px-1.5 w-12"></th>}
                 </tr>
@@ -602,7 +662,7 @@ export function InventorySection() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleDeleteMember(member)}
+                              onClick={() => setMemberToDelete(member)}
                               title="Supprimer"
                               className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10"
                             >
@@ -870,6 +930,58 @@ export function InventorySection() {
             );
           }}
         />
+      )}
+      {/* ====================================================================
+          MODALE 4 : CONFIRMATION DE SUPPRESSION D'UN ADHÉRENT
+         ==================================================================== */}
+      {memberToDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-member-modal-title"
+        >
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3
+                  id="delete-member-modal-title"
+                  className="text-sm font-bold text-slate-900 dark:text-white"
+                >
+                  Supprimer cet adhérent ?
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+                  Voulez-vous supprimer{" "}
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    {`${memberToDelete.lastname} ${memberToDelete.firstname}`.trim()}
+                  </span>{" "}
+                  de la saison {formatSeasonTabLabel(selectedYear)} ? Les équipements attribués seront immédiatement remis en stock.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deletingMember}
+                onClick={() => setMemberToDelete(null)}
+                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-colors disabled:opacity-50"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={deletingMember}
+                onClick={confirmDeleteMember}
+                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition-colors disabled:opacity-50"
+              >
+                {deletingMember ? "Suppression..." : "Supprimer"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

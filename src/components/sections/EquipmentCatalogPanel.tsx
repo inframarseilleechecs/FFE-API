@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Plus, Trash2, Lock, Check, X } from "lucide-react";
+import { Plus, Trash2, Lock, Check, X, AlertTriangle } from "lucide-react";
 import { EquipmentCategory, EquipmentItemRecord } from "@/lib/db/schema";
 import { groupEquipmentByCategory } from "./inventory_ui_helpers";
 
@@ -50,6 +50,10 @@ export function EquipmentCatalogPanel({
     value: string;
   } | null>(null);
 
+  // Modale custom de confirmation de suppression
+  const [itemToDelete, setItemToDelete] = useState<EquipmentItemRecord | null>(null);
+  const [deletingItem, setDeletingItem] = useState(false);
+
   const handleAddItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canManage || !newType.trim()) return;
@@ -64,6 +68,7 @@ export function EquipmentCatalogPanel({
           quantitySinceLastInventory: Number(newStock) || 0,
           quantityIn: Number(newQtyIn) || 0,
           threshold: Number(newThreshold) || 5,
+          seasonYear: selectedYear,
         }),
       });
       const data = await res.json();
@@ -111,11 +116,10 @@ export function EquipmentCatalogPanel({
     }
   };
 
-  const handleDelete = async (item: EquipmentItemRecord) => {
-    if (!canManage || !item.canDelete) return;
-    if (!window.confirm(`Supprimer définitivement "${item.type}" (${CATEGORY_LABEL[item.category]}) ?`)) {
-      return;
-    }
+  const confirmDeleteItem = async () => {
+    if (!canManage || !itemToDelete || !itemToDelete.canDelete) return;
+    const item = itemToDelete;
+    setDeletingItem(true);
     try {
       const res = await fetch(`/api/inventory/items/${item.id}`, {
         method: "DELETE",
@@ -125,10 +129,13 @@ export function EquipmentCatalogPanel({
         onNotify("error", data.error || "Suppression refusée.");
         return;
       }
+      setItemToDelete(null);
       await onChanged();
       onNotify("success", `Produit "${item.type}" supprimé.`);
     } catch {
       onNotify("error", "Erreur réseau lors de la suppression.");
+    } finally {
+      setDeletingItem(false);
     }
   };
 
@@ -257,7 +264,7 @@ export function EquipmentCatalogPanel({
                 Sortie
               </th>
               <th className="py-2 px-1.5 text-center whitespace-nowrap">
-                Nouveau
+                Nouveau stock
               </th>
               {canManage && <th className="py-2 px-1 w-7"></th>}
             </tr>
@@ -415,7 +422,7 @@ export function EquipmentCatalogPanel({
                               {item.canDelete ? (
                                 <button
                                   type="button"
-                                  onClick={() => handleDelete(item)}
+                                  onClick={() => setItemToDelete(item)}
                                   title="Supprimer ce produit (jamais utilisé)"
                                   className="p-1 rounded text-slate-300 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 opacity-0 group-hover:opacity-100 transition-opacity"
                                 >
@@ -441,6 +448,57 @@ export function EquipmentCatalogPanel({
           </tbody>
         </table>
       </div>
+
+      {/* Modale custom de confirmation de suppression d'un produit */}
+      {itemToDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-item-modal-title"
+        >
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3
+                  id="delete-item-modal-title"
+                  className="text-sm font-bold text-slate-900 dark:text-white"
+                >
+                  Supprimer cet équipement ?
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+                  Voulez-vous supprimer définitivement{" "}
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    {itemToDelete.type}
+                  </span>{" "}
+                  ({CATEGORY_LABEL[itemToDelete.category]}) du catalogue ? Cette action est irréversible.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deletingItem}
+                onClick={() => setItemToDelete(null)}
+                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-colors disabled:opacity-50"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={deletingItem}
+                onClick={confirmDeleteItem}
+                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition-colors disabled:opacity-50"
+              >
+                {deletingItem ? "Suppression..." : "Supprimer"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

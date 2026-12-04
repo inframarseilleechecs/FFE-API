@@ -125,7 +125,7 @@ export function TabNavigation({ activeTab, onTabChange, userRole }: TabNavigatio
 
   return (
     <nav className="w-full no-print" aria-label="Navigation principale">
-      <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl glass-card w-full shadow-sm">
+      <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl glass-card w-fit max-w-full shadow-sm">
         {visibleTabs.map((tab) => {
           const Icon = tab.icon;
           const isSelected = activeTab === tab.key;
