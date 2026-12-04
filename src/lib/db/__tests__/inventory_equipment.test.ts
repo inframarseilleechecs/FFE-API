@@ -106,6 +106,7 @@ describe("Inventory & Equipment Repository (Étape 1)", () => {
     });
 
     // Attribution sur 2027 : immédiatement comptée en sortie sur 2027 (mais pas sur 2026)
+    await updateEquipmentItem(polo.id, { quantityIn: 1 }, 2027);
     const m1 = await createEquipmentMember({
       seasonYear: 2027,
       firstname: "Alice",
@@ -117,16 +118,26 @@ describe("Inventory & Equipment Repository (Étape 1)", () => {
 
     let items2027 = await getAllEquipmentItems("POLO", 2027);
     expect(items2027[0].nbDistributed).toBe(1);
+    expect(items2027[0].quantityIn).toBe(1);
     expect(items2027[0].stockRemaining).toBe(3); // 3 + 1 - 1 = 3 <= threshold (3) -> alerte !
     expect(items2027[0].isLowStock).toBe(true);
     expect(items2027[0].usageCount).toBe(1);
     expect(items2027[0].canDelete).toBe(false);
 
-    // Sur 2026 : 0 sortie mais toujours protégé contre la suppression (usageCount = 1 global)
+    // Sur 2026 : 0 entrée (isolée par saison) et 0 sortie, mais toujours protégé contre la suppression
     const items2026 = await getAllEquipmentItems("POLO", 2026);
+    expect(items2026[0].quantityIn).toBe(0);
     expect(items2026[0].nbDistributed).toBe(0);
-    expect(items2026[0].stockRemaining).toBe(4); // 3 + 1 - 0
+    expect(items2026[0].stockRemaining).toBe(3); // 3 + 0 - 0
     expect(items2026[0].canDelete).toBe(false);
+
+    // Création de la saison suivante (2028) : report automatique du Nouveau stock 2027 (= 3) avec Entrée = 0
+    await createInventorySeason(2028);
+    const items2028 = await getAllEquipmentItems("POLO", 2028);
+    expect(items2028[0].quantitySinceLastInventory).toBe(3);
+    expect(items2028[0].quantityIn).toBe(0);
+    expect(items2028[0].nbDistributed).toBe(0);
+    expect(items2028[0].stockRemaining).toBe(3);
 
     const alerts2027 = await getLowStockEquipmentAlerts(2027);
     expect(alerts2027.map((a) => a.id)).toEqual([polo.id]);

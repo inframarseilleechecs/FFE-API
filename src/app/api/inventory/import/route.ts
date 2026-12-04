@@ -131,10 +131,13 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      // Import optionnel du bloc "Stocks des équipements" détecté dans le fichier Excel
+      // Import optionnel du bloc "Stocks des équipements" détecté dans le fichier Excel (sur la saison active)
       let stocksImported = { created: 0, updated: 0 };
       if (body?.importStocks && Array.isArray(body?.stocks) && body.stocks.length > 0) {
-        stocksImported = await bulkUpsertEquipmentItems(body.stocks as DetectedStockItem[]);
+        stocksImported = await bulkUpsertEquipmentItems(
+          body.stocks as DetectedStockItem[],
+          seasonYear
+        );
       }
 
       // Recharger le catalogue réel pour résoudre les IDs temporaires (< 0) créés lors de la preview

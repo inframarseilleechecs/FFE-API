@@ -86,13 +86,21 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const item = await createEquipmentItem({
-      category,
-      type,
-      quantitySinceLastInventory,
-      quantityIn,
-      threshold,
-    });
+    const seasonYear =
+      body?.seasonYear !== undefined && body?.seasonYear !== null
+        ? Number(body.seasonYear)
+        : undefined;
+
+    const item = await createEquipmentItem(
+      {
+        category,
+        type,
+        quantitySinceLastInventory,
+        quantityIn,
+        threshold,
+      },
+      seasonYear && Number.isInteger(seasonYear) ? seasonYear : undefined
+    );
 
     return NextResponse.json({ success: true, item }, { status: 201 });
   } catch (err: unknown) {

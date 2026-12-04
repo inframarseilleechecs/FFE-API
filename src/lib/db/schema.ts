@@ -280,13 +280,23 @@ CREATE TABLE IF NOT EXISTS equipment_members (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Migrations idempotentes v1.3 (ajout SOFTSHELL et quantity_in sur bases existantes)
+-- Migrations idempotentes v1.3 (ajout SOFTSHELL, quantity_in et stocks par saison)
 ALTER TABLE equipment_items ADD COLUMN IF NOT EXISTS quantity_in INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE equipment_items DROP CONSTRAINT IF EXISTS equipment_items_category_check;
 ALTER TABLE equipment_items ADD CONSTRAINT equipment_items_category_check CHECK (category IN ('POLO', 'VESTE', 'SOFTSHELL', 'DIVERS'));
 ALTER TABLE equipment_members ADD COLUMN IF NOT EXISTS softshell_item_id INTEGER REFERENCES equipment_items(id) ON DELETE RESTRICT;
 ALTER TABLE equipment_members ADD COLUMN IF NOT EXISTS softshell_distributed BOOLEAN NOT NULL DEFAULT FALSE;
 
+CREATE TABLE IF NOT EXISTS equipment_season_stocks (
+  season_year INTEGER NOT NULL REFERENCES inventory_seasons(year) ON DELETE CASCADE,
+  item_id INTEGER NOT NULL REFERENCES equipment_items(id) ON DELETE CASCADE,
+  stock_initial INTEGER NOT NULL DEFAULT 0,
+  quantity_in INTEGER NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (season_year, item_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_equipment_season_stocks_year ON equipment_season_stocks(season_year);
 CREATE INDEX IF NOT EXISTS idx_equipment_members_season ON equipment_members(season_year);
 CREATE INDEX IF NOT EXISTS idx_equipment_members_polo ON equipment_members(polo_item_id);
 CREATE INDEX IF NOT EXISTS idx_equipment_members_veste ON equipment_members(veste_item_id);

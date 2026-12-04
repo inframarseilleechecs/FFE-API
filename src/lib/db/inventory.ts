@@ -49,8 +49,13 @@ interface MemoryEquipmentItem {
 let memorySeasons: InventorySeasonRecord[] = [];
 let memoryItems: MemoryEquipmentItem[] = [];
 let memoryMembers: EquipmentMemberRecord[] = [];
+let memorySeasonStocks = new Map<string, { stockInitial: number; quantityIn: number }>();
 let nextItemId = 1;
 let nextMemberId = 1;
+
+function seasonStockKey(seasonYear: number, itemId: number): string {
+  return `${seasonYear}:${itemId}`;
+}
 
 function seedDefaultMemoryState(): void {
   const now = new Date();
@@ -116,6 +121,7 @@ function seedDefaultMemoryState(): void {
     },
   ];
   memoryMembers = [];
+  memorySeasonStocks = new Map();
   nextItemId = 6;
   nextMemberId = 1;
 }
@@ -127,6 +133,7 @@ export function resetMemoryInventory(empty = false): void {
     memorySeasons = [];
     memoryItems = [];
     memoryMembers = [];
+    memorySeasonStocks = new Map();
     nextItemId = 1;
     nextMemberId = 1;
   } else {
@@ -161,14 +168,29 @@ function hydrateMemoryItem(
     }
   }
 
-  const stockRemaining = item.quantitySinceLastInventory + item.quantityIn - nbDistributed;
+  let stockInitial = item.quantitySinceLastInventory;
+  let quantityIn = item.quantityIn;
+
+  if (seasonYear !== undefined) {
+    const seasonEntry = memorySeasonStocks.get(seasonStockKey(seasonYear, item.id));
+    if (seasonEntry) {
+      stockInitial = seasonEntry.stockInitial;
+      quantityIn = seasonEntry.quantityIn;
+    } else {
+      // Une saison sans entrée propre démarre à Entrée = 0 (évite toute fuite inter-saisons)
+      stockInitial = item.quantitySinceLastInventory;
+      quantityIn = 0;
+    }
+  }
+
+  const stockRemaining = stockInitial + quantityIn - nbDistributed;
 
   return {
     id: item.id,
     category: item.category,
     type: item.type,
-    quantitySinceLastInventory: item.quantitySinceLastInventory,
-    quantityIn: item.quantityIn,
+    quantitySinceLastInventory: stockInitial,
+    quantityIn,
     nbDistributed,
     stockRemaining,
     threshold: item.threshold,
@@ -270,22 +292,55 @@ export async function createInventorySeason(
     if (memorySeasons.some((s) => s.year === year)) {
       throw new InventoryError("SEASON_EXISTS", `L'année ${year} existe déjà.`);
     }
+
+    // Report automatique : reprendre le Nouveau stock de la saison précédente la plus récente
+    const previousSeasons = memorySeasons.filter((s) => s.year < year).sort((a, b) => b.year - a.year);
+    const prevYear = previousSeasons[0]?.year;
+    const prevItems = prevYear !== undefined ? await getAllEquipmentItems(undefined, prevYear) : [];
+
     const season: InventorySeasonRecord = {
       year,
       label: cleanLabel,
       createdAt: new Date(),
     };
     memorySeasons.push(season);
+
+    for (const prev of prevItems) {
+      memorySeasonStocks.set(seasonStockKey(year, prev.id), {
+        stockInitial: prev.stockRemaining,
+        quantityIn: 0,
+      });
+    }
+
     return season;
   }
 
   try {
+    // Récupérer la saison précédente avant création pour reporter son Nouveau stock
+    const prevRes = await pool.query(
+      `SELECT year FROM inventory_seasons WHERE year < $1 ORDER BY year DESC LIMIT 1;`,
+      [year]
+    );
+    const prevYear = prevRes.rows.length > 0 ? Number(prevRes.rows[0].year) : undefined;
+    const prevItems = prevYear !== undefined ? await getAllEquipmentItems(undefined, prevYear) : [];
+
     const res = await pool.query(
       `INSERT INTO inventory_seasons (year, label)
        VALUES ($1, $2)
        RETURNING year, label, created_at;`,
       [year, cleanLabel]
     );
+
+    // Initialiser les stocks de la nouvelle saison à partir du Nouveau stock précédent (Entrée = 0)
+    for (const prev of prevItems) {
+      await pool.query(
+        `INSERT INTO equipment_season_stocks (season_year, item_id, stock_initial, quantity_in)
+         VALUES ($1, $2, $3, 0)
+         ON CONFLICT (season_year, item_id) DO NOTHING;`,
+        [year, prev.id, prev.stockRemaining]
+      );
+    }
+
     const r = res.rows[0];
     return {
       year: Number(r.year),
@@ -305,16 +360,25 @@ export async function createInventorySeason(
 // ============================================================================
 
 function buildSelectItemsSql(seasonParamIndex?: number): string {
-  const seasonFilter =
-    seasonParamIndex !== undefined ? `m.season_year = $${seasonParamIndex} AND ` : "";
+  const hasSeason = seasonParamIndex !== undefined;
+  const seasonFilter = hasSeason ? `m.season_year = $${seasonParamIndex} AND ` : "";
+  const seasonJoin = hasSeason
+    ? `LEFT JOIN equipment_season_stocks ss ON ss.item_id = i.id AND ss.season_year = $${seasonParamIndex}`
+    : "";
+  const stockCol = hasSeason
+    ? `COALESCE(ss.stock_initial, i.quantity_since_last_inventory) AS quantity_since_last_inventory`
+    : `i.quantity_since_last_inventory`;
+  const qtyInCol = hasSeason
+    ? `COALESCE(ss.quantity_in, 0) AS quantity_in`
+    : `i.quantity_in`;
 
   return `
     SELECT
       i.id,
       i.category,
       i.type,
-      i.quantity_since_last_inventory,
-      i.quantity_in,
+      ${stockCol},
+      ${qtyInCol},
       i.threshold,
       i.last_inventory_at,
       i.created_at,
@@ -336,6 +400,7 @@ function buildSelectItemsSql(seasonParamIndex?: number): string {
            OR m.divers_item_id = i.id
       ) AS usage_count
     FROM equipment_items i
+    ${seasonJoin}
   `;
 }
 
@@ -402,13 +467,16 @@ export async function getEquipmentItemById(
   return mapSqlItemRow(res.rows[0]);
 }
 
-export async function createEquipmentItem(data: {
-  category: EquipmentCategory;
-  type: string;
-  quantitySinceLastInventory: number;
-  quantityIn?: number;
-  threshold?: number;
-}): Promise<EquipmentItemRecord> {
+export async function createEquipmentItem(
+  data: {
+    category: EquipmentCategory;
+    type: string;
+    quantitySinceLastInventory: number;
+    quantityIn?: number;
+    threshold?: number;
+  },
+  seasonYear?: number
+): Promise<EquipmentItemRecord> {
   const cleanType = data.type.trim();
   if (!EQUIPMENT_CATEGORIES.includes(data.category)) {
     throw new InventoryError(
@@ -448,7 +516,13 @@ export async function createEquipmentItem(data: {
       updatedAt: now,
     };
     memoryItems.push(item);
-    return hydrateMemoryItem(item);
+    if (seasonYear !== undefined) {
+      memorySeasonStocks.set(seasonStockKey(seasonYear, item.id), {
+        stockInitial: quantity,
+        quantityIn,
+      });
+    }
+    return hydrateMemoryItem(item, seasonYear);
   }
 
   try {
@@ -458,7 +532,17 @@ export async function createEquipmentItem(data: {
        RETURNING id;`,
       [data.category, cleanType, quantity, quantityIn, threshold]
     );
-    const created = await getEquipmentItemById(Number(res.rows[0].id));
+    const createdId = Number(res.rows[0].id);
+    if (seasonYear !== undefined) {
+      await pool.query(
+        `INSERT INTO equipment_season_stocks (season_year, item_id, stock_initial, quantity_in, updated_at)
+         VALUES ($1, $2, $3, $4, NOW())
+         ON CONFLICT (season_year, item_id)
+         DO UPDATE SET stock_initial = EXCLUDED.stock_initial, quantity_in = EXCLUDED.quantity_in, updated_at = NOW();`,
+        [seasonYear, createdId, quantity, quantityIn]
+      );
+    }
+    const created = await getEquipmentItemById(createdId, seasonYear);
     if (!created) throw new Error("Échec de relecture après création d'article.");
     return created;
   } catch (err: unknown) {
@@ -502,12 +586,32 @@ export async function updateEquipmentItem(
       }
       item.type = cleanType;
     }
-    if (data.quantitySinceLastInventory !== undefined) {
-      item.quantitySinceLastInventory = Math.max(0, Math.floor(data.quantitySinceLastInventory));
+
+    if (seasonYear !== undefined) {
+      if (data.quantitySinceLastInventory !== undefined || data.quantityIn !== undefined) {
+        const currentSeason = hydrateMemoryItem(item, seasonYear);
+        const nextStockInitial =
+          data.quantitySinceLastInventory !== undefined
+            ? Math.max(0, Math.floor(data.quantitySinceLastInventory))
+            : currentSeason.quantitySinceLastInventory;
+        const nextQtyIn =
+          data.quantityIn !== undefined
+            ? Math.max(0, Math.floor(data.quantityIn))
+            : currentSeason.quantityIn;
+        memorySeasonStocks.set(seasonStockKey(seasonYear, id), {
+          stockInitial: nextStockInitial,
+          quantityIn: nextQtyIn,
+        });
+      }
+    } else {
+      if (data.quantitySinceLastInventory !== undefined) {
+        item.quantitySinceLastInventory = Math.max(0, Math.floor(data.quantitySinceLastInventory));
+      }
+      if (data.quantityIn !== undefined) {
+        item.quantityIn = Math.max(0, Math.floor(data.quantityIn));
+      }
     }
-    if (data.quantityIn !== undefined) {
-      item.quantityIn = Math.max(0, Math.floor(data.quantityIn));
-    }
+
     if (data.threshold !== undefined) {
       item.threshold = Math.max(0, Math.floor(data.threshold));
     }
@@ -539,17 +643,38 @@ export async function updateEquipmentItem(
       : existing.threshold;
 
   try {
-    await pool.query(
-      `UPDATE equipment_items
-       SET type = $1,
-           quantity_since_last_inventory = $2,
-           quantity_in = $3,
-           threshold = $4,
-           last_inventory_at = CASE WHEN $5 THEN NOW() ELSE last_inventory_at END,
-           updated_at = NOW()
-       WHERE id = $6;`,
-      [nextType, nextQty, nextQtyIn, nextThreshold, Boolean(data.resetLastInventoryAt), id]
-    );
+    if (seasonYear !== undefined) {
+      await pool.query(
+        `UPDATE equipment_items
+         SET type = $1,
+             threshold = $2,
+             last_inventory_at = CASE WHEN $3 THEN NOW() ELSE last_inventory_at END,
+             updated_at = NOW()
+         WHERE id = $4;`,
+        [nextType, nextThreshold, Boolean(data.resetLastInventoryAt), id]
+      );
+      if (data.quantitySinceLastInventory !== undefined || data.quantityIn !== undefined) {
+        await pool.query(
+          `INSERT INTO equipment_season_stocks (season_year, item_id, stock_initial, quantity_in, updated_at)
+           VALUES ($1, $2, $3, $4, NOW())
+           ON CONFLICT (season_year, item_id)
+           DO UPDATE SET stock_initial = EXCLUDED.stock_initial, quantity_in = EXCLUDED.quantity_in, updated_at = NOW();`,
+          [seasonYear, id, nextQty, nextQtyIn]
+        );
+      }
+    } else {
+      await pool.query(
+        `UPDATE equipment_items
+         SET type = $1,
+             quantity_since_last_inventory = $2,
+             quantity_in = $3,
+             threshold = $4,
+             last_inventory_at = CASE WHEN $5 THEN NOW() ELSE last_inventory_at END,
+             updated_at = NOW()
+         WHERE id = $6;`,
+        [nextType, nextQty, nextQtyIn, nextThreshold, Boolean(data.resetLastInventoryAt), id]
+      );
+    }
     return getEquipmentItemById(id, seasonYear);
   } catch (err: unknown) {
     if ((err as { code?: string })?.code === "23505") {
@@ -939,9 +1064,10 @@ export async function bulkUpsertEquipmentItems(
     quantitySinceLastInventory: number;
     quantityIn?: number;
     threshold?: number;
-  }[]
+  }[],
+  seasonYear?: number
 ): Promise<{ created: number; updated: number }> {
-  const existing = await getAllEquipmentItems();
+  const existing = await getAllEquipmentItems(undefined, seasonYear);
   const byKey = new Map<string, EquipmentItemRecord>();
   for (const item of existing) {
     byKey.set(`${item.category}|${item.type.trim().toLowerCase()}`, item);
@@ -957,20 +1083,27 @@ export async function bulkUpsertEquipmentItems(
     const match = byKey.get(key);
 
     if (match) {
-      await updateEquipmentItem(match.id, {
-        quantitySinceLastInventory: input.quantitySinceLastInventory,
-        quantityIn: input.quantityIn ?? 0,
-        threshold: input.threshold ?? match.threshold,
-      });
+      await updateEquipmentItem(
+        match.id,
+        {
+          quantitySinceLastInventory: input.quantitySinceLastInventory,
+          quantityIn: input.quantityIn ?? 0,
+          threshold: input.threshold ?? match.threshold,
+        },
+        seasonYear
+      );
       updated++;
     } else {
-      const createdItem = await createEquipmentItem({
-        category: input.category,
-        type: cleanType,
-        quantitySinceLastInventory: input.quantitySinceLastInventory,
-        quantityIn: input.quantityIn ?? 0,
-        threshold: input.threshold ?? 5,
-      });
+      const createdItem = await createEquipmentItem(
+        {
+          category: input.category,
+          type: cleanType,
+          quantitySinceLastInventory: input.quantitySinceLastInventory,
+          quantityIn: input.quantityIn ?? 0,
+          threshold: input.threshold ?? 5,
+        },
+        seasonYear
+      );
       byKey.set(key, createdItem);
       created++;
     }
