@@ -37,38 +37,48 @@ describe("Inventory & Equipment Repository (Étape 1)", () => {
     await expect(createInventorySeason(2027)).rejects.toThrow(InventoryError);
   });
 
-  it("crée, filtre et met à jour les équipements sur les 3 catégories POLO, VESTE, DIVERS", async () => {
+  it("crée, filtre et met à jour les équipements sur les 4 catégories POLO, VESTE, SOFTSHELL, DIVERS avec Quantité entrée", async () => {
     const polo = await createEquipmentItem({
       category: "POLO",
-      type: "Polo M",
-      quantitySinceLastInventory: 12,
-      threshold: 4,
+      type: "5-6 ans",
+      quantitySinceLastInventory: 47,
+      quantityIn: 20,
+      threshold: 5,
     });
     const veste = await createEquipmentItem({
       category: "VESTE",
-      type: "Veste L",
+      type: "7-8 ans",
       quantitySinceLastInventory: 5,
       threshold: 2,
     });
+    const softshell = await createEquipmentItem({
+      category: "SOFTSHELL",
+      type: "Softshell 8 ans",
+      quantitySinceLastInventory: 15,
+      threshold: 3,
+    });
     const divers = await createEquipmentItem({
       category: "DIVERS",
-      type: "Gourde Club",
+      type: "Sac à dos",
       quantitySinceLastInventory: 30,
       threshold: 5,
     });
 
     expect(polo.nbDistributed).toBe(0);
-    expect(polo.stockRemaining).toBe(12);
+    expect(polo.quantityIn).toBe(20);
+    expect(polo.stockRemaining).toBe(67); // 47 + 20 - 0
     expect(polo.canDelete).toBe(true);
     expect(polo.isLowStock).toBe(false);
 
     expect((await getAllEquipmentItems("POLO")).map((i) => i.id)).toEqual([polo.id]);
     expect((await getAllEquipmentItems("VESTE")).map((i) => i.id)).toEqual([veste.id]);
+    expect((await getAllEquipmentItems("SOFTSHELL")).map((i) => i.id)).toEqual([softshell.id]);
     expect((await getAllEquipmentItems("DIVERS")).map((i) => i.id)).toEqual([divers.id]);
 
-    // Mise à jour du stock d'inventaire
+    // Mise à jour du stock actuel et de la quantité entrée
     const updated = await updateEquipmentItem(veste.id, {
       quantitySinceLastInventory: 2,
+      quantityIn: 0,
       resetLastInventoryAt: true,
     });
     expect(updated?.stockRemaining).toBe(2);
@@ -78,57 +88,56 @@ describe("Inventory & Equipment Repository (Étape 1)", () => {
     await expect(
       createEquipmentItem({
         category: "POLO",
-        type: "polo m",
+        type: "5-6 ANS",
         quantitySinceLastInventory: 5,
       })
     ).rejects.toThrow(InventoryError);
   });
 
-  it("distingue équipement Dû (distributed=false) vs Distribué (distributed=true) et déclenche l'alerte stock bas", async () => {
+  it("applique l'attribution directe (Excel : sélection = Quantité sortie +1) isolée par saison", async () => {
+    await createInventorySeason(2026);
     await createInventorySeason(2027);
     const polo = await createEquipmentItem({
       category: "POLO",
       type: "Polo S",
       quantitySinceLastInventory: 3,
-      threshold: 2,
+      quantityIn: 1,
+      threshold: 3,
     });
 
-    // Import / création en début de saison : Polo dû mais pas encore remis
+    // Attribution sur 2027 : immédiatement comptée en sortie sur 2027 (mais pas sur 2026)
     const m1 = await createEquipmentMember({
       seasonYear: 2027,
       firstname: "Alice",
       lastname: "Martin",
-      birthDate: "12-03-2014",
       poloItemId: polo.id,
-      poloDistributed: false,
-      paymentOk: true,
     });
 
-    let items = await getAllEquipmentItems("POLO");
-    expect(items[0].nbDistributed).toBe(0);
-    expect(items[0].stockRemaining).toBe(3);
-    expect(items[0].isLowStock).toBe(false);
-    expect(items[0].usageCount).toBe(1);
-    expect(items[0].canDelete).toBe(false);
+    expect(m1.poloDistributed).toBe(true);
 
-    // Le responsable remet le polo et coche "Distribué"
-    await updateEquipmentMember(m1.id, { poloDistributed: true });
+    let items2027 = await getAllEquipmentItems("POLO", 2027);
+    expect(items2027[0].nbDistributed).toBe(1);
+    expect(items2027[0].stockRemaining).toBe(3); // 3 + 1 - 1 = 3 <= threshold (3) -> alerte !
+    expect(items2027[0].isLowStock).toBe(true);
+    expect(items2027[0].usageCount).toBe(1);
+    expect(items2027[0].canDelete).toBe(false);
 
-    items = await getAllEquipmentItems("POLO");
-    expect(items[0].nbDistributed).toBe(1);
-    expect(items[0].stockRemaining).toBe(2); // 3 - 1 = 2 <= threshold (2) -> alerte !
-    expect(items[0].isLowStock).toBe(true);
+    // Sur 2026 : 0 sortie mais toujours protégé contre la suppression (usageCount = 1 global)
+    const items2026 = await getAllEquipmentItems("POLO", 2026);
+    expect(items2026[0].nbDistributed).toBe(0);
+    expect(items2026[0].stockRemaining).toBe(4); // 3 + 1 - 0
+    expect(items2026[0].canDelete).toBe(false);
 
-    const alerts = await getLowStockEquipmentAlerts();
-    expect(alerts.map((a) => a.id)).toEqual([polo.id]);
+    const alerts2027 = await getLowStockEquipmentAlerts(2027);
+    expect(alerts2027.map((a) => a.id)).toEqual([polo.id]);
 
-    // Si on retire l'article du membre, poloDistributed repasse automatiquement à false
+    // Si on retire l'article du membre, nbDistributed repasse à 0 et l'article redevient supprimable
     const cleared = await updateEquipmentMember(m1.id, { poloItemId: null });
     expect(cleared?.poloDistributed).toBe(false);
 
-    items = await getAllEquipmentItems("POLO");
-    expect(items[0].nbDistributed).toBe(0);
-    expect(items[0].canDelete).toBe(true);
+    items2027 = await getAllEquipmentItems("POLO", 2027);
+    expect(items2027[0].nbDistributed).toBe(0);
+    expect(items2027[0].canDelete).toBe(true);
   });
 
   it("applique strictement la règle DELETE ITEM (IF NEVER USED)", async () => {

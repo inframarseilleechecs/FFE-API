@@ -39,6 +39,11 @@ const CATEGORY_META: Record<
     subtitle: "Vestes & sweats club",
     badgeClass: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20",
   },
+  SOFTSHELL: {
+    title: "SoftShell",
+    subtitle: "Vestes SoftShell club",
+    badgeClass: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+  },
   DIVERS: {
     title: "Divers",
     subtitle: "Sacs, gourdes & accessoires",

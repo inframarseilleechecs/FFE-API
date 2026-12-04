@@ -115,6 +115,7 @@ export function groupEquipmentByCategory(
   return {
     POLO: items.filter((i) => i.category === "POLO"),
     VESTE: items.filter((i) => i.category === "VESTE"),
+    SOFTSHELL: items.filter((i) => i.category === "SOFTSHELL"),
     DIVERS: items.filter((i) => i.category === "DIVERS"),
   };
 }
