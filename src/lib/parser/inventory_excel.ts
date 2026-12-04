@@ -16,7 +16,7 @@ export interface InventoryPreviewRow {
   rowNumber: number; // Numéro de ligne Excel (1 = en-tête, données à partir de 2)
   firstname: string;
   lastname: string;
-  birthDate: string; // Format DD-MM-YYYY ou ""
+  birthDate: string; // Optionnel (conservé pour rétrocompatibilité)
   paymentOk: boolean;
   poloItemId: number | null;
   poloLabel: string | null;
@@ -24,6 +24,9 @@ export interface InventoryPreviewRow {
   vesteItemId: number | null;
   vesteLabel: string | null;
   vesteDistributed: boolean;
+  softshellItemId: number | null;
+  softshellLabel: string | null;
+  softshellDistributed: boolean;
   diversItemId: number | null;
   diversLabel: string | null;
   diversDistributed: boolean;
@@ -31,6 +34,13 @@ export interface InventoryPreviewRow {
   warnings: string[];
   errors: string[];
   isDuplicateInFile: boolean;
+}
+
+export interface DetectedStockItem {
+  category: EquipmentCategory;
+  type: string;
+  quantitySinceLastInventory: number;
+  quantityIn: number;
 }
 
 export interface UnknownEquipmentWarning {
@@ -50,10 +60,13 @@ export interface InventoryImportPreview {
     poloDistributed?: string;
     veste?: string;
     vesteDistributed?: string;
+    softshell?: string;
+    softshellDistributed?: string;
     divers?: string;
     diversDistributed?: string;
   };
   rows: InventoryPreviewRow[];
+  detectedStocks?: DetectedStockItem[];
   unknownItems: UnknownEquipmentWarning[];
   summary: {
     totalRows: number;
@@ -268,6 +281,22 @@ export function parseExcelBoolean(
 }
 
 /**
+ * Répare les tailles corrompues en dates par Excel (ex: "2024-06-05" -> "5-6 ans",
+ * "2024-08-07" -> "7-8 ans", "2024-10-09" -> "9-10 ans", "2024-11-09" -> "9-11 ans").
+ */
+export function repairExcelDateSize(raw: string): string {
+  const iso = raw.match(/^\d{4}-(\d{2})-(\d{2})$/);
+  if (!iso) return raw;
+  const month = Number(iso[1]);
+  const day = Number(iso[2]);
+  if (day === 5 && month === 6) return "5-6 ans";
+  if (day === 7 && month === 8) return "7-8 ans";
+  if (day === 9 && month === 10) return "9-10 ans";
+  if (day === 9 && month === 11) return "9-11 ans";
+  return raw;
+}
+
+/**
  * Associe un texte d'équipement issu d'Excel à un article du catalogue dans la catégorie attendue.
  */
 function matchCatalogItem(
@@ -275,7 +304,7 @@ function matchCatalogItem(
   category: EquipmentCategory,
   catalogIndex: Map<string, CatalogItemRef>
 ): { itemId: number | null; label: string | null; unknownRaw?: string } {
-  const clean = sanitizeExcelString(rawVal);
+  let clean = sanitizeExcelString(rawVal);
   if (!clean) return { itemId: null, label: null };
 
   const normKey = normalizeKey(clean);
@@ -283,10 +312,27 @@ function matchCatalogItem(
     return { itemId: null, label: null };
   }
 
-  const lookupKey = `${category}::${normalizeCatalogText(clean)}`;
-  const match = catalogIndex.get(lookupKey);
-  if (match) {
-    return { itemId: match.id, label: match.type };
+  // Réparation automatique des dates Excel pour les tailles enfants
+  clean = repairExcelDateSize(clean);
+
+  // Dans les anciens onglets Excel, "x" ou "*" dans la colonne Sac/Divers signifie "Sac à dos"
+  if (category === "DIVERS" && (clean.toLowerCase() === "x" || clean === "*")) {
+    const sacMatch = catalogIndex.get(`DIVERS::${normalizeCatalogText("Sac à dos")}`);
+    if (sacMatch) return { itemId: sacMatch.id, label: sacMatch.type };
+  }
+
+  const normalized = normalizeCatalogText(clean);
+  const directMatch = catalogIndex.get(`${category}::${normalized}`);
+  if (directMatch) {
+    return { itemId: directMatch.id, label: directMatch.type };
+  }
+
+  // Tolérance "5-6" -> "5-6 ans", "11-13" -> "11-13 ans", "12-14" -> "12-14 ans"
+  if (!normalized.endsWith("ans")) {
+    const withAns = catalogIndex.get(`${category}::${normalized} ans`);
+    if (withAns) {
+      return { itemId: withAns.id, label: withAns.type };
+    }
   }
 
   return { itemId: null, label: null, unknownRaw: clean };
@@ -302,6 +348,8 @@ type ColumnRole =
   | "poloDistributed"
   | "veste"
   | "vesteDistributed"
+  | "softshell"
+  | "softshellDistributed"
   | "divers"
   | "diversDistributed";
 
@@ -309,7 +357,19 @@ function classifyHeader(rawHeader: string): ColumnRole | null {
   const key = normalizeKey(rawHeader);
   if (!key) return null;
 
-  // 1. Colonnes de statut distribué (vérifiées EN PREMIER avant polo/veste/divers)
+  // Ignorer explicitement les colonnes du bloc "Stocks des équipements" si présentes sur la même feuille
+  if (
+    key.includes("typedeproduit") ||
+    key.includes("nomduproduit") ||
+    key.includes("stockactuel") ||
+    key.includes("quantiteentree") ||
+    key.includes("quantitesortie") ||
+    key.includes("nouveaustock")
+  ) {
+    return null;
+  }
+
+  // 1. Colonnes de statut distribué (vérifiées EN PREMIER avant polo/veste/softshell/divers)
   const isDistCol =
     key.includes("distribue") ||
     key.includes("distributed") ||
@@ -317,12 +377,16 @@ function classifyHeader(rawHeader: string): ColumnRole | null {
 
   if (isDistCol && key.includes("polo")) return "poloDistributed";
   if (isDistCol && key.includes("veste")) return "vesteDistributed";
+  if (isDistCol && key.includes("softshell")) return "softshellDistributed";
   if (isDistCol && key.includes("divers")) return "diversDistributed";
 
   // 2. Colonnes d'équipement
+  if (key.includes("softshell")) return "softshell";
   if (key.includes("polo") || key.includes("tshirt") || key.includes("maillot")) return "polo";
   if (key.includes("veste") || key.includes("sweat") || key.includes("jacket")) return "veste";
-  if (key.includes("divers") || key.includes("autre") || key.includes("accessoire")) return "divers";
+  if (key.includes("divers") || key.includes("autre") || key.includes("accessoire") || key === "sac") {
+    return "divers";
+  }
 
   // 3. Date de naissance
   if (
@@ -461,6 +525,8 @@ export function parseInventoryRows(
     let rawPoloDist: unknown = undefined;
     let rawVeste: unknown = undefined;
     let rawVesteDist: unknown = undefined;
+    let rawSoftshell: unknown = undefined;
+    let rawSoftshellDist: unknown = undefined;
     let rawDivers: unknown = undefined;
     let rawDiversDist: unknown = undefined;
 
@@ -495,6 +561,12 @@ export function parseInventoryRows(
           break;
         case "vesteDistributed":
           rawVesteDist = rawVal;
+          break;
+        case "softshell":
+          rawSoftshell = rawVal;
+          break;
+        case "softshellDistributed":
+          rawSoftshellDist = rawVal;
           break;
         case "divers":
           rawDivers = rawVal;
@@ -558,6 +630,19 @@ export function parseInventoryRows(
       warnings.push("Veste marquée distribuée sans article Veste valide (forcé à Non)");
     }
 
+    const softshellMatch = matchCatalogItem(rawSoftshell, "SOFTSHELL", catalogIndex);
+    if (softshellMatch.unknownRaw) {
+      warnings.push(`SoftShell inconnu dans le catalogue : "${softshellMatch.unknownRaw}"`);
+      recordUnknown("SOFTSHELL", softshellMatch.unknownRaw);
+    }
+    const softshellDistParsed = parseExcelBoolean(rawSoftshellDist, "SoftShell distribué");
+    if (softshellDistParsed.warning) warnings.push(softshellDistParsed.warning);
+    let softshellDistributed = softshellDistParsed.value;
+    if (softshellDistributed && !softshellMatch.itemId) {
+      softshellDistributed = false;
+      warnings.push("SoftShell marqué distribué sans article valide (forcé à Non)");
+    }
+
     const diversMatch = matchCatalogItem(rawDivers, "DIVERS", catalogIndex);
     if (diversMatch.unknownRaw) {
       warnings.push(`Article Divers inconnu dans le catalogue : "${diversMatch.unknownRaw}"`);
@@ -598,6 +683,9 @@ export function parseInventoryRows(
       vesteItemId: vesteMatch.itemId,
       vesteLabel: vesteMatch.label,
       vesteDistributed,
+      softshellItemId: softshellMatch.itemId,
+      softshellLabel: softshellMatch.label,
+      softshellDistributed,
       diversItemId: diversMatch.itemId,
       diversLabel: diversMatch.label,
       diversDistributed,
@@ -630,6 +718,67 @@ export function parseInventoryRows(
 }
 
 /**
+ * Extrait le bloc optionnel "Stocks des équipements" présent côte à côte dans le Google Sheet du club
+ * (colonnes : Type de produit, Nom du produit, Stock actuel, Quantité entrée, ...).
+ */
+export function extractSideBySideStocksFromMatrix(matrix: unknown[][]): DetectedStockItem[] {
+  const stocks: DetectedStockItem[] = [];
+  let headerRowIdx = -1;
+  let typeCol = -1;
+  let nameCol = -1;
+  let stockCol = -1;
+  let inCol = -1;
+
+  for (let r = 0; r < Math.min(matrix.length, 25); r++) {
+    const row = matrix[r] || [];
+    for (let c = 0; c < row.length; c++) {
+      const k = normalizeKey(String(row[c] ?? ""));
+      if (k === "typedeproduit") {
+        headerRowIdx = r;
+        typeCol = c;
+      }
+      if (headerRowIdx === r) {
+        if (k === "nomduproduit") nameCol = c;
+        if (k === "stockactuel") stockCol = c;
+        if (k === "quantiteentree") inCol = c;
+      }
+    }
+    if (headerRowIdx !== -1 && typeCol !== -1 && nameCol !== -1) break;
+  }
+
+  if (headerRowIdx === -1 || typeCol === -1 || nameCol === -1) {
+    return stocks;
+  }
+
+  for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+    const row = matrix[r] || [];
+    const rawCat = normalizeKey(String(row[typeCol] ?? ""));
+    const rawName = sanitizeExcelString(row[nameCol]);
+    if (!rawCat || !rawName) continue;
+
+    let category: EquipmentCategory | null = null;
+    if (rawCat === "polo") category = "POLO";
+    else if (rawCat === "veste") category = "VESTE";
+    else if (rawCat === "softshell") category = "SOFTSHELL";
+    else if (rawCat === "divers") category = "DIVERS";
+
+    if (!category) continue;
+
+    const rawStock = stockCol !== -1 ? Number(row[stockCol] ?? 0) : 0;
+    const rawIn = inCol !== -1 ? Number(row[inCol] ?? 0) : 0;
+
+    stocks.push({
+      category,
+      type: rawName,
+      quantitySinceLastInventory: Number.isFinite(rawStock) ? Math.max(0, Math.floor(rawStock)) : 0,
+      quantityIn: Number.isFinite(rawIn) ? Math.max(0, Math.floor(rawIn)) : 0,
+    });
+  }
+
+  return stocks;
+}
+
+/**
  * Lit un buffer binaire Excel (.xlsx / .xls / .csv) et produit directement la prévisualisation.
  */
 export function parseInventoryExcelBuffer(
@@ -642,8 +791,28 @@ export function parseInventoryExcelBuffer(
     return parseInventoryRows([], catalogItems);
   }
   const sheet = workbook.Sheets[firstSheetName];
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: "" });
+  const detectedStocks = extractSideBySideStocksFromMatrix(matrix);
+
+  // Si des stocks sont détectés dans la feuille, on enrichit le catalogue temporaire
+  // pour la prévisualisation afin d'éviter de faux avertissements "article inconnu"
+  const effectiveCatalog: CatalogItemRef[] = [...catalogItems];
+  let tempId = -1;
+  for (const s of detectedStocks) {
+    const exists = effectiveCatalog.some(
+      (c) => c.category === s.category && normalizeCatalogText(c.type) === normalizeCatalogText(s.type)
+    );
+    if (!exists) {
+      effectiveCatalog.push({ id: tempId--, category: s.category, type: s.type });
+    }
+  }
+
   const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
     defval: "",
   });
-  return parseInventoryRows(rawRows, catalogItems);
+  const preview = parseInventoryRows(rawRows, effectiveCatalog);
+  return {
+    ...preview,
+    detectedStocks,
+  };
 }

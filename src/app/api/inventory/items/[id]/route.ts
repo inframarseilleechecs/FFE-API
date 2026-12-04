@@ -28,16 +28,26 @@ export async function PATCH(
   }
 
   try {
+    const { searchParams } = new URL(request.url);
+    const yearParam = searchParams.get("year") ?? searchParams.get("seasonYear");
+    const seasonYear = yearParam ? parseInt(yearParam, 10) : undefined;
+
     const body = await request.json();
-    const updated = await updateEquipmentItem(id, {
-      type: body?.type !== undefined ? String(body.type) : undefined,
-      quantitySinceLastInventory:
-        body?.quantitySinceLastInventory !== undefined
-          ? Number(body.quantitySinceLastInventory)
-          : undefined,
-      threshold: body?.threshold !== undefined ? Number(body.threshold) : undefined,
-      resetLastInventoryAt: Boolean(body?.resetLastInventoryAt),
-    });
+    const updated = await updateEquipmentItem(
+      id,
+      {
+        type: body?.type !== undefined ? String(body.type) : undefined,
+        quantitySinceLastInventory:
+          body?.quantitySinceLastInventory !== undefined
+            ? Number(body.quantitySinceLastInventory)
+            : undefined,
+        quantityIn:
+          body?.quantityIn !== undefined ? Number(body.quantityIn) : undefined,
+        threshold: body?.threshold !== undefined ? Number(body.threshold) : undefined,
+        resetLastInventoryAt: Boolean(body?.resetLastInventoryAt),
+      },
+      seasonYear && !Number.isNaN(seasonYear) ? seasonYear : undefined
+    );
 
     if (!updated) {
       return NextResponse.json({ success: false, error: "Article introuvable." }, { status: 404 });

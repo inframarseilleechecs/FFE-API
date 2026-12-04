@@ -86,7 +86,7 @@ export interface ClassRecord {
   createdAt: Date;
 }
 
-export type EquipmentCategory = "POLO" | "VESTE" | "DIVERS";
+export type EquipmentCategory = "POLO" | "VESTE" | "SOFTSHELL" | "DIVERS";
 
 export interface InventorySeasonRecord {
   year: number;
@@ -97,13 +97,14 @@ export interface InventorySeasonRecord {
 export interface EquipmentItemRecord {
   id: number;
   category: EquipmentCategory;
-  type: string;                       // Ex: "Polo M", "Veste 12 ans", "Sac club"
-  quantitySinceLastInventory: number; // Stock de référence depuis le dernier inventaire
-  nbDistributed: number;              // Nombre d'unités effectivement remises (calculé)
-  stockRemaining: number;             // quantitySinceLastInventory - nbDistributed (calculé)
+  type: string;                       // Ex: "5-6 ans", "M", "Sac à dos"
+  quantitySinceLastInventory: number; // Stock actuel (stock de départ / référence)
+  quantityIn: number;                 // Quantité entrée (réassorts ajoutés)
+  nbDistributed: number;              // Quantité sortie (calculée sur la saison sélectionnée)
+  stockRemaining: number;             // Nouveau stock = quantitySinceLastInventory + quantityIn - nbDistributed
   threshold: number;                  // Seuil d'alerte stock bas
   isLowStock: boolean;                // stockRemaining <= threshold (calculé)
-  usageCount: number;                 // Nombre total de références (dues ou distribuées)
+  usageCount: number;                 // Nombre total de références toutes saisons confondues
   canDelete: boolean;                 // true uniquement si usageCount === 0 (DELETE IF NEVER USED)
   lastInventoryAt: Date;
   createdAt: Date;
@@ -115,11 +116,13 @@ export interface EquipmentMemberRecord {
   seasonYear: number;
   firstname: string;
   lastname: string;
-  birthDate: string;                  // Format DD-MM-YYYY (ou vide si non renseigné)
+  birthDate: string;                  // Optionnel (conservé pour rétrocompatibilité)
   poloItemId: number | null;
   poloDistributed: boolean;
   vesteItemId: number | null;
   vesteDistributed: boolean;
+  softshellItemId: number | null;
+  softshellDistributed: boolean;
   diversItemId: number | null;
   diversDistributed: boolean;
   paymentOk: boolean;
@@ -236,7 +239,7 @@ CREATE TABLE IF NOT EXISTS classes (
 
 CREATE INDEX IF NOT EXISTS idx_classes_coach_id ON classes(coach_id);
 
--- Module Inventaire & Équipements (Saisons, Catalogue Polo/Veste/Divers, Suivi Membres)
+-- Module Inventaire & Équipements (Saisons, Catalogue Polo/Veste/SoftShell/Divers, Suivi Membres)
 CREATE TABLE IF NOT EXISTS inventory_seasons (
   year INTEGER PRIMARY KEY,
   label VARCHAR(100) NOT NULL,
@@ -245,9 +248,10 @@ CREATE TABLE IF NOT EXISTS inventory_seasons (
 
 CREATE TABLE IF NOT EXISTS equipment_items (
   id SERIAL PRIMARY KEY,
-  category VARCHAR(20) NOT NULL CHECK (category IN ('POLO', 'VESTE', 'DIVERS')),
+  category VARCHAR(20) NOT NULL CHECK (category IN ('POLO', 'VESTE', 'SOFTSHELL', 'DIVERS')),
   type VARCHAR(150) NOT NULL,
   quantity_since_last_inventory INTEGER NOT NULL DEFAULT 0,
+  quantity_in INTEGER NOT NULL DEFAULT 0,
   threshold INTEGER NOT NULL DEFAULT 5,
   last_inventory_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -260,13 +264,15 @@ CREATE INDEX IF NOT EXISTS idx_equipment_items_category ON equipment_items(categ
 CREATE TABLE IF NOT EXISTS equipment_members (
   id SERIAL PRIMARY KEY,
   season_year INTEGER NOT NULL REFERENCES inventory_seasons(year) ON DELETE CASCADE,
-  firstname VARCHAR(100) NOT NULL,
-  lastname VARCHAR(100) NOT NULL,
+  firstname VARCHAR(100) NOT NULL DEFAULT '',
+  lastname VARCHAR(100) NOT NULL DEFAULT '',
   birth_date VARCHAR(20) NOT NULL DEFAULT '',
   polo_item_id INTEGER REFERENCES equipment_items(id) ON DELETE RESTRICT,
   polo_distributed BOOLEAN NOT NULL DEFAULT FALSE,
   veste_item_id INTEGER REFERENCES equipment_items(id) ON DELETE RESTRICT,
   veste_distributed BOOLEAN NOT NULL DEFAULT FALSE,
+  softshell_item_id INTEGER REFERENCES equipment_items(id) ON DELETE RESTRICT,
+  softshell_distributed BOOLEAN NOT NULL DEFAULT FALSE,
   divers_item_id INTEGER REFERENCES equipment_items(id) ON DELETE RESTRICT,
   divers_distributed BOOLEAN NOT NULL DEFAULT FALSE,
   payment_ok BOOLEAN NOT NULL DEFAULT FALSE,
@@ -274,9 +280,27 @@ CREATE TABLE IF NOT EXISTS equipment_members (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Migrations idempotentes v1.3 (ajout SOFTSHELL, quantity_in et stocks par saison)
+ALTER TABLE equipment_items ADD COLUMN IF NOT EXISTS quantity_in INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE equipment_items DROP CONSTRAINT IF EXISTS equipment_items_category_check;
+ALTER TABLE equipment_items ADD CONSTRAINT equipment_items_category_check CHECK (category IN ('POLO', 'VESTE', 'SOFTSHELL', 'DIVERS'));
+ALTER TABLE equipment_members ADD COLUMN IF NOT EXISTS softshell_item_id INTEGER REFERENCES equipment_items(id) ON DELETE RESTRICT;
+ALTER TABLE equipment_members ADD COLUMN IF NOT EXISTS softshell_distributed BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS equipment_season_stocks (
+  season_year INTEGER NOT NULL REFERENCES inventory_seasons(year) ON DELETE CASCADE,
+  item_id INTEGER NOT NULL REFERENCES equipment_items(id) ON DELETE CASCADE,
+  stock_initial INTEGER NOT NULL DEFAULT 0,
+  quantity_in INTEGER NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (season_year, item_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_equipment_season_stocks_year ON equipment_season_stocks(season_year);
 CREATE INDEX IF NOT EXISTS idx_equipment_members_season ON equipment_members(season_year);
 CREATE INDEX IF NOT EXISTS idx_equipment_members_polo ON equipment_members(polo_item_id);
 CREATE INDEX IF NOT EXISTS idx_equipment_members_veste ON equipment_members(veste_item_id);
+CREATE INDEX IF NOT EXISTS idx_equipment_members_softshell ON equipment_members(softshell_item_id);
 CREATE INDEX IF NOT EXISTS idx_equipment_members_divers ON equipment_members(divers_item_id);
 `;
 

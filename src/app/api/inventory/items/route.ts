@@ -24,19 +24,32 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const rawCat = searchParams.get("category")?.toUpperCase();
+    const yearParam = searchParams.get("year") ?? searchParams.get("seasonYear");
+    const seasonYear = yearParam ? parseInt(yearParam, 10) : undefined;
 
     if (rawCat && !EQUIPMENT_CATEGORIES.includes(rawCat as EquipmentCategory)) {
       return NextResponse.json(
-        { success: false, error: "Catégorie invalide (POLO, VESTE ou DIVERS attendue)." },
+        { success: false, error: "Catégorie invalide (POLO, VESTE, SOFTSHELL ou DIVERS attendue)." },
         { status: 400 }
       );
     }
 
-    const items = await getAllEquipmentItems(rawCat as EquipmentCategory | undefined);
+    if (seasonYear !== undefined && (Number.isNaN(seasonYear) || seasonYear < 2000 || seasonYear > 2100)) {
+      return NextResponse.json(
+        { success: false, error: "Paramètre year invalide." },
+        { status: 400 }
+      );
+    }
+
+    const items = await getAllEquipmentItems(
+      rawCat as EquipmentCategory | undefined,
+      seasonYear
+    );
     const lowStockCount = items.filter((i) => i.isLowStock).length;
 
     return NextResponse.json({
       success: true,
+      seasonYear: seasonYear ?? null,
       count: items.length,
       lowStockCount,
       items,
@@ -59,21 +72,35 @@ export async function POST(request: NextRequest) {
     const category = String(body?.category || "").toUpperCase() as EquipmentCategory;
     const type = String(body?.type || "");
     const quantitySinceLastInventory = Number(body?.quantitySinceLastInventory ?? 0);
+    const quantityIn = Number(body?.quantityIn ?? 0);
     const threshold = body?.threshold !== undefined ? Number(body.threshold) : 5;
 
-    if (Number.isNaN(quantitySinceLastInventory) || Number.isNaN(threshold)) {
+    if (
+      Number.isNaN(quantitySinceLastInventory) ||
+      Number.isNaN(quantityIn) ||
+      Number.isNaN(threshold)
+    ) {
       return NextResponse.json(
         { success: false, error: "Les quantités et seuils doivent être numériques." },
         { status: 400 }
       );
     }
 
-    const item = await createEquipmentItem({
-      category,
-      type,
-      quantitySinceLastInventory,
-      threshold,
-    });
+    const seasonYear =
+      body?.seasonYear !== undefined && body?.seasonYear !== null
+        ? Number(body.seasonYear)
+        : undefined;
+
+    const item = await createEquipmentItem(
+      {
+        category,
+        type,
+        quantitySinceLastInventory,
+        quantityIn,
+        threshold,
+      },
+      seasonYear && Number.isInteger(seasonYear) ? seasonYear : undefined
+    );
 
     return NextResponse.json({ success: true, item }, { status: 201 });
   } catch (err: unknown) {

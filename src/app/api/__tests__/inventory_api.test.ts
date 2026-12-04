@@ -168,8 +168,8 @@ describe("Inventory & Equipment API Routes + RBAC (Étape 3)", () => {
         body: JSON.stringify({
           mode: "preview",
           rows: [
-            { Prénom: "Alice", Nom: "Martin", "Date de naissance": "12/03/2014", Paiement: "Oui", Polo: "Polo Adulte M" },
-            { Prénom: "", Nom: "Incomplet", Polo: "Polo Adulte M" },
+            { Prénom: "Alice", Nom: "Martin", Polo: "5-6 ans" },
+            { Prénom: "", Nom: "Incomplet", Polo: "5-6 ans" },
           ],
         }),
       })
@@ -221,6 +221,6 @@ describe("Inventory & Equipment API Routes + RBAC (Étape 3)", () => {
     const afterData = await membersAfterRes.json();
     expect(afterData.count).toBe(1);
     expect(afterData.members[0].firstname).toBe("Alice");
-    expect(afterData.members[0].poloDistributed).toBe(false);
+    expect(afterData.members[0].poloDistributed).toBe(true);
   });
 });

@@ -13,12 +13,14 @@ import { authenticateApi } from "@/lib/auth/session";
 import {
   getAllEquipmentItems,
   bulkUpsertEquipmentMembers,
+  bulkUpsertEquipmentItems,
   CreateEquipmentMemberInput,
 } from "@/lib/db/inventory";
 import {
   parseInventoryExcelBuffer,
   parseInventoryRows,
   InventoryPreviewRow,
+  DetectedStockItem,
 } from "@/lib/parser/inventory_excel";
 
 export const dynamic = "force-dynamic";
@@ -70,12 +72,10 @@ export async function POST(request: NextRequest) {
           firstname: r.firstname,
           lastname: r.lastname,
           birthDate: r.birthDate,
-          poloItemId: r.poloItemId,
-          poloDistributed: r.poloDistributed,
-          vesteItemId: r.vesteItemId,
-          vesteDistributed: r.vesteDistributed,
-          diversItemId: r.diversItemId,
-          diversDistributed: r.diversDistributed,
+          poloItemId: r.poloItemId && r.poloItemId > 0 ? r.poloItemId : null,
+          vesteItemId: r.vesteItemId && r.vesteItemId > 0 ? r.vesteItemId : null,
+          softshellItemId: r.softshellItemId && r.softshellItemId > 0 ? r.softshellItemId : null,
+          diversItemId: r.diversItemId && r.diversItemId > 0 ? r.diversItemId : null,
           paymentOk: r.paymentOk,
         }));
 
@@ -131,22 +131,44 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      // Import optionnel du bloc "Stocks des équipements" détecté dans le fichier Excel (sur la saison active)
+      let stocksImported = { created: 0, updated: 0 };
+      if (body?.importStocks && Array.isArray(body?.stocks) && body.stocks.length > 0) {
+        stocksImported = await bulkUpsertEquipmentItems(
+          body.stocks as DetectedStockItem[],
+          seasonYear
+        );
+      }
+
+      // Recharger le catalogue réel pour résoudre les IDs temporaires (< 0) créés lors de la preview
+      const freshCatalog = await getAllEquipmentItems();
+      const resolveId = (
+        category: "POLO" | "VESTE" | "SOFTSHELL" | "DIVERS",
+        id: number | null | undefined,
+        label: string | null | undefined
+      ): number | null => {
+        if (id && id > 0) return id;
+        if (!label) return null;
+        const found = freshCatalog.find(
+          (c) => c.category === category && c.type.trim().toLowerCase() === label.trim().toLowerCase()
+        );
+        return found ? found.id : null;
+      };
+
       const incomingRows = body.rows as Partial<InventoryPreviewRow>[];
       const validRows = incomingRows.filter(
-        (r) => r.status !== "ERROR" && Boolean(r.firstname?.trim()) && Boolean(r.lastname?.trim())
+        (r) => r.status !== "ERROR" && Boolean(r.firstname?.trim() || r.lastname?.trim())
       );
       const skippedErrors = incomingRows.length - validRows.length;
 
       const toInsert: Omit<CreateEquipmentMemberInput, "seasonYear">[] = validRows.map((r) => ({
-        firstname: String(r.firstname),
-        lastname: String(r.lastname),
+        firstname: String(r.firstname || ""),
+        lastname: String(r.lastname || ""),
         birthDate: String(r.birthDate || ""),
-        poloItemId: r.poloItemId ?? null,
-        poloDistributed: Boolean(r.poloDistributed),
-        vesteItemId: r.vesteItemId ?? null,
-        vesteDistributed: Boolean(r.vesteDistributed),
-        diversItemId: r.diversItemId ?? null,
-        diversDistributed: Boolean(r.diversDistributed),
+        poloItemId: resolveId("POLO", r.poloItemId, r.poloLabel),
+        vesteItemId: resolveId("VESTE", r.vesteItemId, r.vesteLabel),
+        softshellItemId: resolveId("SOFTSHELL", r.softshellItemId, r.softshellLabel),
+        diversItemId: resolveId("DIVERS", r.diversItemId, r.diversLabel),
         paymentOk: Boolean(r.paymentOk),
       }));
 
@@ -159,6 +181,8 @@ export async function POST(request: NextRequest) {
         created: result.created,
         updated: result.updated,
         skippedErrors,
+        stocksCreated: stocksImported.created,
+        stocksUpdated: stocksImported.updated,
       });
     }
 

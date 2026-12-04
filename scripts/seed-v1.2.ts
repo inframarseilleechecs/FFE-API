@@ -123,42 +123,58 @@ async function seed() {
   const existingItems = await getAllEquipmentItems();
   if (existingItems.length === 0) {
     const items = [
-      {
-        category: "POLO" as const,
-        type: "Polo Enfant 10 ans",
-        quantitySinceLastInventory: 20,
-        threshold: 5,
-      },
-      {
-        category: "POLO" as const,
-        type: "Polo Adulte M",
-        quantitySinceLastInventory: 15,
-        threshold: 5,
-      },
-      {
-        category: "VESTE" as const,
-        type: "Veste Club M",
-        quantitySinceLastInventory: 10,
-        threshold: 3,
-      },
-      {
-        category: "VESTE" as const,
-        type: "Veste Club L",
-        quantitySinceLastInventory: 3, // ⚠️ En alerte stock bas (3 <= 4)
-        threshold: 4,
-      },
-      {
-        category: "DIVERS" as const,
-        type: "Sac Marseille-Échecs",
-        quantitySinceLastInventory: 25,
-        threshold: 5,
-      },
+      // POLO (catalogue réel Marseille-Échecs 2025/26)
+      { category: "POLO" as const, type: "5-6 ans", quantitySinceLastInventory: 47, quantityIn: 20, threshold: 5 },
+      { category: "POLO" as const, type: "7-8 ans", quantitySinceLastInventory: 68, quantityIn: 0, threshold: 5 },
+      { category: "POLO" as const, type: "9-10 ans", quantitySinceLastInventory: 69, quantityIn: 0, threshold: 5 },
+      { category: "POLO" as const, type: "11-13 ans", quantitySinceLastInventory: 57, quantityIn: 10, threshold: 5 },
+      { category: "POLO" as const, type: "S", quantitySinceLastInventory: 34, quantityIn: 0, threshold: 5 },
+      { category: "POLO" as const, type: "M", quantitySinceLastInventory: 12, quantityIn: 0, threshold: 5 },
+      { category: "POLO" as const, type: "L", quantitySinceLastInventory: 20, quantityIn: 0, threshold: 5 },
+      { category: "POLO" as const, type: "XL", quantitySinceLastInventory: 9, quantityIn: 0, threshold: 3 },
+      { category: "POLO" as const, type: "XXL", quantitySinceLastInventory: 15, quantityIn: 0, threshold: 3 },
+      { category: "POLO" as const, type: "Staff S", quantitySinceLastInventory: 5, quantityIn: 0, threshold: 2 },
+      { category: "POLO" as const, type: "Capitaine S", quantitySinceLastInventory: 1, quantityIn: 0, threshold: 2 },
+      { category: "POLO" as const, type: "Team SNEF", quantitySinceLastInventory: 1, quantityIn: 0, threshold: 2 },
+      // VESTE
+      { category: "VESTE" as const, type: "5-6 ans", quantitySinceLastInventory: 53, quantityIn: 0, threshold: 5 },
+      { category: "VESTE" as const, type: "7-8 ans", quantitySinceLastInventory: 50, quantityIn: 0, threshold: 5 },
+      { category: "VESTE" as const, type: "9-11 ans", quantitySinceLastInventory: 56, quantityIn: 7, threshold: 5 },
+      { category: "VESTE" as const, type: "12-14 ans", quantitySinceLastInventory: 63, quantityIn: 7, threshold: 5 },
+      { category: "VESTE" as const, type: "S", quantitySinceLastInventory: 30, quantityIn: 8, threshold: 5 },
+      { category: "VESTE" as const, type: "M", quantitySinceLastInventory: 20, quantityIn: 4, threshold: 5 },
+      { category: "VESTE" as const, type: "L", quantitySinceLastInventory: 12, quantityIn: 0, threshold: 5 },
+      { category: "VESTE" as const, type: "XL", quantitySinceLastInventory: 9, quantityIn: 0, threshold: 3 },
+      { category: "VESTE" as const, type: "XXL", quantitySinceLastInventory: 11, quantityIn: 0, threshold: 3 },
+      // SOFTSHELL
+      { category: "SOFTSHELL" as const, type: "Softshell 6 ans", quantitySinceLastInventory: 1, quantityIn: 0, threshold: 2 },
+      { category: "SOFTSHELL" as const, type: "Softshell 8 ans", quantitySinceLastInventory: 15, quantityIn: 0, threshold: 3 },
+      { category: "SOFTSHELL" as const, type: "Softshell 10 ans", quantitySinceLastInventory: 0, quantityIn: 0, threshold: 2 },
+      { category: "SOFTSHELL" as const, type: "Softshell 12 ans", quantitySinceLastInventory: 3, quantityIn: 0, threshold: 2 },
+      { category: "SOFTSHELL" as const, type: "Softshell S", quantitySinceLastInventory: 11, quantityIn: 0, threshold: 3 },
+      { category: "SOFTSHELL" as const, type: "Softshell M", quantitySinceLastInventory: 5, quantityIn: 0, threshold: 3 },
+      { category: "SOFTSHELL" as const, type: "Softshell L", quantitySinceLastInventory: 9, quantityIn: 0, threshold: 3 },
+      { category: "SOFTSHELL" as const, type: "Capitaine XL", quantitySinceLastInventory: 3, quantityIn: 0, threshold: 2 },
+      { category: "SOFTSHELL" as const, type: "Softshell XXL", quantitySinceLastInventory: 4, quantityIn: 0, threshold: 2 },
+      // DIVERS
+      { category: "DIVERS" as const, type: "Sac à dos", quantitySinceLastInventory: 248, quantityIn: 0, threshold: 10 },
+      { category: "DIVERS" as const, type: "Sac bandoulière", quantitySinceLastInventory: 126, quantityIn: 0, threshold: 10 },
+      { category: "DIVERS" as const, type: "Casquettes", quantitySinceLastInventory: 86, quantityIn: 0, threshold: 5 },
+      { category: "DIVERS" as const, type: "Bonnets", quantitySinceLastInventory: 15, quantityIn: 0, threshold: 5 },
+      { category: "DIVERS" as const, type: "Enigmat", quantitySinceLastInventory: 50, quantityIn: 0, threshold: 5 },
+      { category: "DIVERS" as const, type: "Chessball", quantitySinceLastInventory: 25, quantityIn: 0, threshold: 5 },
+      { category: "DIVERS" as const, type: "Echiquier en bois", quantitySinceLastInventory: 1, quantityIn: 0, threshold: 1 },
+      { category: "DIVERS" as const, type: "Pièces en bois", quantitySinceLastInventory: 1, quantityIn: 0, threshold: 1 },
+      { category: "DIVERS" as const, type: "Echiquier en plastique", quantitySinceLastInventory: 22, quantityIn: 0, threshold: 5 },
+      { category: "DIVERS" as const, type: "Pendules DGT 2500", quantitySinceLastInventory: 5, quantityIn: 0, threshold: 2 },
+      { category: "DIVERS" as const, type: "Pendules DGT 3000", quantitySinceLastInventory: 9, quantityIn: 0, threshold: 2 },
+      { category: "DIVERS" as const, type: "Pendules 2010", quantitySinceLastInventory: 25, quantityIn: 0, threshold: 5 },
     ];
 
     for (const item of items) {
       await createEquipmentItem(item);
     }
-    console.log("✅ 5 équipements d'inventaire créés (Polo, Veste, Divers — dont 1 en alerte stock bas).");
+    console.log(`✅ ${items.length} équipements réels Marseille-Échecs créés (Polo, Veste, SoftShell, Divers).`);
   } else {
     console.log(`ℹ️ ${existingItems.length} équipements d'inventaire déjà présents.`);
   }

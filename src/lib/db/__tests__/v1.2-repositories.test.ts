@@ -48,22 +48,23 @@ describe("Repositories v1.2 Integration", () => {
     }
   });
 
-  it("récupère les équipements d'inventaire (Polo, Veste, Divers) et détecte les alertes stock bas", async () => {
+  it("récupère les équipements d'inventaire (Polo, Veste, SoftShell, Divers) et détecte les alertes stock bas", async () => {
     const items = await getAllEquipmentItems();
     expect(items.length).toBeGreaterThanOrEqual(5);
 
     const categories = new Set(items.map((i) => i.category));
     expect(categories.has("POLO")).toBe(true);
     expect(categories.has("VESTE")).toBe(true);
+    expect(categories.has("SOFTSHELL")).toBe(true);
     expect(categories.has("DIVERS")).toBe(true);
 
     const lowStock = await getLowStockEquipmentAlerts();
     expect(lowStock.length).toBeGreaterThanOrEqual(1);
-    expect(lowStock.some((i) => i.type.includes("Veste Club L"))).toBe(true);
+    expect(lowStock.some((i) => i.isLowStock)).toBe(true);
   });
 
-  it("met à jour nbDistributed lorsqu'un équipement dû passe à distribué", async () => {
-    const items = await getAllEquipmentItems("POLO");
+  it("met à jour nbDistributed immédiatement dès l'attribution d'un équipement (modèle Excel)", async () => {
+    const items = await getAllEquipmentItems("POLO", 2027);
     const polo = items[0];
     expect(polo).toBeDefined();
 
@@ -72,20 +73,17 @@ describe("Repositories v1.2 Integration", () => {
       seasonYear: 2027,
       firstname: "Lucas",
       lastname: "Test",
-      birthDate: "15-05-2012",
       poloItemId: polo.id,
-      poloDistributed: false,
-      paymentOk: true,
     });
 
-    // Dû mais non distribué -> nbDistributed inchangé
-    const afterDue = (await getAllEquipmentItems("POLO")).find((i) => i.id === polo.id)!;
-    expect(afterDue.nbDistributed).toBe(initialDistributed);
+    // Attribution directe -> nbDistributed + 1 immédiatement
+    const afterAssign = (await getAllEquipmentItems("POLO", 2027)).find((i) => i.id === polo.id)!;
+    expect(afterAssign.nbDistributed).toBe(initialDistributed + 1);
 
-    // Coché "Distribué" -> nbDistributed + 1
-    await updateEquipmentMember(member.id, { poloDistributed: true });
-    const afterDist = (await getAllEquipmentItems("POLO")).find((i) => i.id === polo.id)!;
-    expect(afterDist.nbDistributed).toBe(initialDistributed + 1);
+    // Retrait de l'équipement -> nbDistributed revient à initialDistributed
+    await updateEquipmentMember(member.id, { poloItemId: null });
+    const afterClear = (await getAllEquipmentItems("POLO", 2027)).find((i) => i.id === polo.id)!;
+    expect(afterClear.nbDistributed).toBe(initialDistributed);
 
     // Nettoyage
     await deleteEquipmentMember(member.id);

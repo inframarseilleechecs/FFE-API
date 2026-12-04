@@ -66,12 +66,10 @@ export async function POST(request: NextRequest) {
       firstname: String(body?.firstname || ""),
       lastname: String(body?.lastname || ""),
       birthDate: typeof body?.birthDate === "string" ? body.birthDate : "",
-      poloItemId: body?.poloItemId !== undefined && body?.poloItemId !== null ? Number(body.poloItemId) : null,
-      poloDistributed: Boolean(body?.poloDistributed),
-      vesteItemId: body?.vesteItemId !== undefined && body?.vesteItemId !== null ? Number(body.vesteItemId) : null,
-      vesteDistributed: Boolean(body?.vesteDistributed),
-      diversItemId: body?.diversItemId !== undefined && body?.diversItemId !== null ? Number(body.diversItemId) : null,
-      diversDistributed: Boolean(body?.diversDistributed),
+      poloItemId: body?.poloItemId !== undefined && body?.poloItemId !== null && body?.poloItemId !== "" ? Number(body.poloItemId) : null,
+      vesteItemId: body?.vesteItemId !== undefined && body?.vesteItemId !== null && body?.vesteItemId !== "" ? Number(body.vesteItemId) : null,
+      softshellItemId: body?.softshellItemId !== undefined && body?.softshellItemId !== null && body?.softshellItemId !== "" ? Number(body.softshellItemId) : null,
+      diversItemId: body?.diversItemId !== undefined && body?.diversItemId !== null && body?.diversItemId !== "" ? Number(body.diversItemId) : null,
       paymentOk: Boolean(body?.paymentOk),
     });
 

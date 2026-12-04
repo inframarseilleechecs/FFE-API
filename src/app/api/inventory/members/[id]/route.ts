@@ -42,24 +42,24 @@ export async function PATCH(
             ? null
             : Number(body.poloItemId)
           : undefined,
-      poloDistributed:
-        body?.poloDistributed !== undefined ? Boolean(body.poloDistributed) : undefined,
       vesteItemId:
         body?.vesteItemId !== undefined
           ? body.vesteItemId === null || body.vesteItemId === ""
             ? null
             : Number(body.vesteItemId)
           : undefined,
-      vesteDistributed:
-        body?.vesteDistributed !== undefined ? Boolean(body.vesteDistributed) : undefined,
+      softshellItemId:
+        body?.softshellItemId !== undefined
+          ? body.softshellItemId === null || body.softshellItemId === ""
+            ? null
+            : Number(body.softshellItemId)
+          : undefined,
       diversItemId:
         body?.diversItemId !== undefined
           ? body.diversItemId === null || body.diversItemId === ""
             ? null
             : Number(body.diversItemId)
           : undefined,
-      diversDistributed:
-        body?.diversDistributed !== undefined ? Boolean(body.diversDistributed) : undefined,
       paymentOk: body?.paymentOk !== undefined ? Boolean(body.paymentOk) : undefined,
     });
 

@@ -15,6 +15,7 @@ const REQUIRED_TABLES = [
   "inventory_seasons",
   "equipment_items",
   "equipment_members",
+  "equipment_season_stocks",
 ] as const;
 
 async function migrate(): Promise<void> {
@@ -41,7 +42,8 @@ async function migrate(): Promise<void> {
     const result = await pool.query(
       `SELECT to_regclass('public.inventory_seasons') AS inventory_seasons,
               to_regclass('public.equipment_items') AS equipment_items,
-              to_regclass('public.equipment_members') AS equipment_members;`
+              to_regclass('public.equipment_members') AS equipment_members,
+              to_regclass('public.equipment_season_stocks') AS equipment_season_stocks;`
     );
 
     const row = result.rows[0] as Record<string, string | null>;
