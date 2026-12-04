@@ -1,5 +1,5 @@
 /**
- * Fonctions pures de logique UI pour le module Inventaire & Équipements.
+ * Fonctions pures de logique UI pour le module Inventaire & Équipements (v1.3 — modèle Excel).
  * Extraites pour être testées unitairement de manière déterministe.
  */
 
@@ -14,100 +14,67 @@ import {
   InventoryPreviewRow,
 } from "@/lib/parser/inventory_excel";
 
-export type MemberFilter = "ALL" | "PENDING" | "PAID" | "UNPAID";
 export type PreviewStatusFilter = "ALL" | ImportRowStatus;
 
-export interface InventoryUiKpis {
+export interface InventoryUiSummary {
   totalMembers: number;
-  paidCount: number;
-  distributedCount: number;
-  pendingCount: number;
+  totalDistributed: number;
   lowStockCount: number;
 }
 
 /**
- * Calcule les 3 KPIs affichés en haut de l'écran Inventaire (zéro finance).
+ * Calcule les compteurs compacts affichés dans la barre d'outils (zéro finance).
  */
-export function computeInventoryKpis(
+export function computeInventorySummary(
   members: EquipmentMemberRecord[],
   items: EquipmentItemRecord[]
-): InventoryUiKpis {
-  let paidCount = 0;
-  let distributedCount = 0;
-  let pendingCount = 0;
+): InventoryUiSummary {
+  let totalDistributed = 0;
 
   for (const m of members) {
-    if (m.paymentOk) paidCount++;
-    if (m.poloItemId) {
-      if (m.poloDistributed) distributedCount++;
-      else pendingCount++;
-    }
-    if (m.vesteItemId) {
-      if (m.vesteDistributed) distributedCount++;
-      else pendingCount++;
-    }
-    if (m.diversItemId) {
-      if (m.diversDistributed) distributedCount++;
-      else pendingCount++;
-    }
+    if (m.poloItemId) totalDistributed++;
+    if (m.vesteItemId) totalDistributed++;
+    if (m.softshellItemId) totalDistributed++;
+    if (m.diversItemId) totalDistributed++;
   }
 
   return {
     totalMembers: members.length,
-    paidCount,
-    distributedCount,
-    pendingCount,
+    totalDistributed,
     lowStockCount: items.filter((i) => i.isLowStock).length,
   };
 }
 
 /**
- * Filtre les membres selon la barre de recherche et la pastille active (ALL / PENDING / PAID / UNPAID).
+ * Filtre les adhérents par recherche textuelle (nom ou prénom).
  */
 export function filterInventoryMembers(
   members: EquipmentMemberRecord[],
-  searchQuery: string,
-  filter: MemberFilter
+  searchQuery: string
 ): EquipmentMemberRecord[] {
   const q = searchQuery.trim().toLowerCase();
+  if (!q) return members;
 
   return members.filter((m) => {
-    if (q) {
-      const full = `${m.firstname} ${m.lastname} ${m.birthDate}`.toLowerCase();
-      if (!full.includes(q)) return false;
-    }
-
-    if (filter === "PAID") return m.paymentOk;
-    if (filter === "UNPAID") return !m.paymentOk;
-    if (filter === "PENDING") {
-      const hasPendingPolo = Boolean(m.poloItemId && !m.poloDistributed);
-      const hasPendingVeste = Boolean(m.vesteItemId && !m.vesteDistributed);
-      const hasPendingDivers = Boolean(m.diversItemId && !m.diversDistributed);
-      return hasPendingPolo || hasPendingVeste || hasPendingDivers;
-    }
-
-    return true;
+    const full = `${m.lastname} ${m.firstname} ${m.lastname}`.toLowerCase();
+    return full.includes(q);
   });
 }
 
 /**
- * Construit le patch PATCH /api/inventory/members/[id] lors d'un changement dans un menu déroulant
- * (garantit que vider un article remet automatiquement *_distributed à false).
+ * Construit le patch PATCH /api/inventory/members/[id] lors d'un changement direct
+ * dans un menu déroulant (modèle Excel : sélection = immédiatement distribué).
  */
-export function buildEquipmentChangePatch(
-  fieldItem: "poloItemId" | "vesteItemId" | "diversItemId",
-  fieldDist: "poloDistributed" | "vesteDistributed" | "diversDistributed",
+export function buildDirectEquipmentPatch(
+  fieldItem: "poloItemId" | "vesteItemId" | "softshellItemId" | "diversItemId",
   rawValue: string
-): Record<string, number | boolean | null> {
+): Record<string, number | null> {
   const nextId = rawValue ? Number(rawValue) : null;
-  if (nextId === null) {
-    return { [fieldItem]: null, [fieldDist]: false };
-  }
   return { [fieldItem]: nextId };
 }
 
 /**
- * Regroupe les articles du catalogue en 3 tables distinctes (POLO, VESTE, DIVERS).
+ * Regroupe les articles du catalogue en 4 catégories (POLO, VESTE, SOFTSHELL, DIVERS).
  */
 export function groupEquipmentByCategory(
   items: EquipmentItemRecord[]
@@ -118,6 +85,49 @@ export function groupEquipmentByCategory(
     SOFTSHELL: items.filter((i) => i.category === "SOFTSHELL"),
     DIVERS: items.filter((i) => i.category === "DIVERS"),
   };
+}
+
+/**
+ * Retourne les classes Tailwind de la pastille colorée (fidèle aux couleurs du Google Sheet club).
+ */
+export function getEquipmentPillClass(
+  category: EquipmentCategory,
+  itemLabel: string | null | undefined
+): string {
+  if (!itemLabel) {
+    return "bg-slate-100/80 text-slate-400 border-slate-200/70 dark:bg-slate-800/50 dark:text-slate-500 dark:border-slate-700/60";
+  }
+
+  const label = itemLabel.trim().toLowerCase();
+
+  if (category === "DIVERS") {
+    return "bg-emerald-700 text-white border-emerald-800 dark:bg-emerald-600 dark:text-white dark:border-emerald-500 font-semibold";
+  }
+
+  if (/\b(5-6|5\/6|6\s*ans)\b/.test(label)) {
+    return "bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/30 font-semibold";
+  }
+  if (/\b(7-8|7\/8|8\s*ans)\b/.test(label)) {
+    return "bg-sky-100 text-sky-800 border-sky-200 dark:bg-sky-500/20 dark:text-sky-300 dark:border-sky-500/30 font-semibold";
+  }
+  if (/\b(9-10|9-11|9\/10|9\/11|10\s*ans)\b/.test(label)) {
+    return "bg-orange-100 text-orange-800 border-orange-200 dark:bg-orange-500/20 dark:text-orange-300 dark:border-orange-500/30 font-semibold";
+  }
+  if (/\b(11-13|12-14|11\/13|12\/14|12\s*ans)\b/.test(label)) {
+    return "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/30 font-semibold";
+  }
+
+  // Tailles adultes (S, M, L, XL, XXL, Staff, Capitaine, Team)
+  return "bg-indigo-100 text-indigo-800 border-indigo-200 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/30 font-semibold";
+}
+
+/**
+ * Formate un libellé court d'onglet saison (ex: 2026 -> "2025/26").
+ */
+export function formatSeasonTabLabel(year: number): string {
+  const prev = year - 1;
+  const shortCurr = String(year).slice(-2);
+  return `${prev}/${shortCurr}`;
 }
 
 /**

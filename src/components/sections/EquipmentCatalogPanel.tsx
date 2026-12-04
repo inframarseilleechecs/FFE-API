@@ -1,18 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import {
-  Plus,
-  Trash2,
-  Edit3,
-  Check,
-  X,
-  Lock,
-  AlertTriangle,
-  ArrowLeft,
-  Shirt,
-  Package,
-} from "lucide-react";
+import { Plus, Trash2, Lock, Check, X } from "lucide-react";
 import { EquipmentCategory, EquipmentItemRecord } from "@/lib/db/schema";
 import { groupEquipmentByCategory } from "./inventory_ui_helpers";
 
@@ -20,59 +9,46 @@ interface EquipmentCatalogPanelProps {
   items: EquipmentItemRecord[];
   canManage: boolean;
   selectedYear: number;
-  onBack: () => void;
+  showAddForm: boolean;
+  onToggleAddForm: (show: boolean) => void;
   onChanged: () => Promise<void>;
   onNotify: (type: "success" | "error", message: string) => void;
 }
 
-const CATEGORY_META: Record<
-  EquipmentCategory,
-  { title: string; subtitle: string; badgeClass: string }
-> = {
-  POLO: {
-    title: "Polos",
-    subtitle: "Tailles enfants & adultes",
-    badgeClass: "bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20",
-  },
-  VESTE: {
-    title: "Vestes",
-    subtitle: "Vestes & sweats club",
-    badgeClass: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20",
-  },
-  SOFTSHELL: {
-    title: "SoftShell",
-    subtitle: "Vestes SoftShell club",
-    badgeClass: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
-  },
-  DIVERS: {
-    title: "Divers",
-    subtitle: "Sacs, gourdes & accessoires",
-    badgeClass: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
-  },
+const CATEGORY_ORDER: EquipmentCategory[] = ["POLO", "VESTE", "SOFTSHELL", "DIVERS"];
+
+const CATEGORY_LABEL: Record<EquipmentCategory, string> = {
+  POLO: "Polo",
+  VESTE: "Veste",
+  SOFTSHELL: "SoftShell",
+  DIVERS: "Divers",
 };
 
 export function EquipmentCatalogPanel({
   items,
   canManage,
   selectedYear,
-  onBack,
+  showAddForm,
+  onToggleAddForm,
   onChanged,
   onNotify,
 }: EquipmentCatalogPanelProps) {
   const grouped = groupEquipmentByCategory(items);
 
-  // Formulaire ADD ITEM
+  // Formulaire rapide "+ Produit"
   const [newCategory, setNewCategory] = useState<EquipmentCategory>("POLO");
   const [newType, setNewType] = useState("");
-  const [newQuantity, setNewQuantity] = useState("10");
+  const [newStock, setNewStock] = useState("10");
+  const [newQtyIn, setNewQtyIn] = useState("0");
   const [newThreshold, setNewThreshold] = useState("5");
   const [submitting, setSubmitting] = useState(false);
 
-  // Édition inline d'un article
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [editType, setEditType] = useState("");
-  const [editQty, setEditQty] = useState("");
-  const [editThreshold, setEditThreshold] = useState("");
+  // Édition inline d'une cellule numérique (Stock actuel ou Entrée)
+  const [editingCell, setEditingCell] = useState<{
+    itemId: number;
+    field: "quantitySinceLastInventory" | "quantityIn";
+    value: string;
+  } | null>(null);
 
   const handleAddItem = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,20 +61,23 @@ export function EquipmentCatalogPanel({
         body: JSON.stringify({
           category: newCategory,
           type: newType.trim(),
-          quantitySinceLastInventory: Number(newQuantity) || 0,
-          threshold: Number(newThreshold) || 0,
+          quantitySinceLastInventory: Number(newStock) || 0,
+          quantityIn: Number(newQtyIn) || 0,
+          threshold: Number(newThreshold) || 5,
         }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        onNotify("error", data.error || "Impossible d'ajouter cet article.");
+        onNotify("error", data.error || "Impossible d'ajouter ce produit.");
         return;
       }
       setNewType("");
-      setNewQuantity("10");
+      setNewStock("10");
+      setNewQtyIn("0");
       setNewThreshold("5");
+      onToggleAddForm(false);
       await onChanged();
-      onNotify("success", `Article "${data.item.type}" ajouté dans ${newCategory}.`);
+      onNotify("success", `Produit "${data.item.type}" ajouté.`);
     } catch {
       onNotify("error", "Erreur réseau lors de l'ajout.");
     } finally {
@@ -106,42 +85,37 @@ export function EquipmentCatalogPanel({
     }
   };
 
-  const startEdit = (item: EquipmentItemRecord) => {
-    setEditingId(item.id);
-    setEditType(item.type);
-    setEditQty(String(item.quantitySinceLastInventory));
-    setEditThreshold(String(item.threshold));
-  };
+  const commitInlineEdit = async () => {
+    if (!editingCell || !canManage) {
+      setEditingCell(null);
+      return;
+    }
+    const { itemId, field, value } = editingCell;
+    const numericVal = Math.max(0, Math.floor(Number(value) || 0));
+    setEditingCell(null);
 
-  const handleSaveEdit = async (id: number) => {
-    if (!canManage) return;
     try {
-      const res = await fetch(`/api/inventory/items/${id}`, {
+      const res = await fetch(`/api/inventory/items/${itemId}?year=${selectedYear}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: editType.trim(),
-          quantitySinceLastInventory: Number(editQty),
-          threshold: Number(editThreshold),
-          resetLastInventoryAt: true,
-        }),
+        body: JSON.stringify({ [field]: numericVal }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        onNotify("error", data.error || "Impossible de modifier cet article.");
+        onNotify("error", data.error || "Erreur mise à jour du stock.");
         return;
       }
-      setEditingId(null);
       await onChanged();
-      onNotify("success", "Article mis à jour.");
     } catch {
-      onNotify("error", "Erreur réseau lors de la modification.");
+      onNotify("error", "Erreur réseau lors de la mise à jour du stock.");
     }
   };
 
   const handleDelete = async (item: EquipmentItemRecord) => {
     if (!canManage || !item.canDelete) return;
-    if (!window.confirm(`Supprimer définitivement l'article "${item.type}" ?`)) return;
+    if (!window.confirm(`Supprimer définitivement "${item.type}" (${CATEGORY_LABEL[item.category]}) ?`)) {
+      return;
+    }
     try {
       const res = await fetch(`/api/inventory/items/${item.id}`, {
         method: "DELETE",
@@ -152,301 +126,320 @@ export function EquipmentCatalogPanel({
         return;
       }
       await onChanged();
-      onNotify("success", `Article "${item.type}" supprimé.`);
+      onNotify("success", `Produit "${item.type}" supprimé.`);
     } catch {
       onNotify("error", "Erreur réseau lors de la suppression.");
     }
   };
 
   return (
-    <div className="space-y-6">
-      {/* En-tête Catalogue + Retour */}
-      <div className="glass-card rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
-            <Shirt className="w-6 h-6" />
-          </div>
-          <div>
-            <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
-              Catalogue des Équipements (Polo, Veste, Divers)
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Gérez les 3 tables d&apos;articles, ajustez les stocks depuis le dernier inventaire et surveillez les seuils d&apos;alerte.
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Retour aux membres ({selectedYear})
-        </button>
+    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+      {/* Bandeau bleu inspiré du titre "Stocks des équipements" du Google Sheet */}
+      <div className="bg-sky-600 dark:bg-sky-700 text-white px-3.5 py-2 flex items-center justify-between">
+        <span className="text-xs font-extrabold tracking-wide uppercase">
+          Stocks des équipements
+        </span>
+        {canManage && (
+          <button
+            type="button"
+            onClick={() => onToggleAddForm(!showAddForm)}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-white/15 hover:bg-white/25 transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Produit
+          </button>
+        )}
       </div>
 
-      {/* Formulaire rapide ADD ITEM (réservé inventory:manage) */}
-      {canManage && (
+      {/* Formulaire inline compact "+ Produit" */}
+      {canManage && showAddForm && (
         <form
           onSubmit={handleAddItem}
-          className="glass-card rounded-2xl p-5 border border-marseille-500/20 space-y-3"
+          className="p-3 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700 space-y-2 text-xs"
         >
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-100">
-            <Package className="w-4 h-4 text-marseille-500" />
-            <span>Ajouter un nouvel équipement (ADD ITEM)</span>
+          <div className="grid grid-cols-12 gap-2">
+            <select
+              value={newCategory}
+              onChange={(e) => setNewCategory(e.target.value as EquipmentCategory)}
+              className="col-span-4 px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-semibold"
+            >
+              <option value="POLO">Polo</option>
+              <option value="VESTE">Veste</option>
+              <option value="SOFTSHELL">SoftShell</option>
+              <option value="DIVERS">Divers</option>
+            </select>
+            <input
+              type="text"
+              required
+              placeholder="Nom / Taille (ex: 7-8 ans)"
+              value={newType}
+              onChange={(e) => setNewType(e.target.value)}
+              className="col-span-8 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+            />
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 text-xs items-end">
-            <div className="sm:col-span-2">
-              <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                Catégorie
-              </label>
-              <select
-                value={newCategory}
-                onChange={(e) => setNewCategory(e.target.value as EquipmentCategory)}
-                className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
-              >
-                <option value="POLO">POLO</option>
-                <option value="VESTE">VESTE</option>
-                <option value="DIVERS">DIVERS</option>
-              </select>
-            </div>
-            <div className="sm:col-span-4">
-              <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                Type / Taille *
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="ex: Polo Adulte XL"
-                value={newType}
-                onChange={(e) => setNewType(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                Stock inventaire
-              </label>
+          <div className="grid grid-cols-12 gap-2 items-center">
+            <div className="col-span-3">
               <input
                 type="number"
                 min={0}
-                value={newQuantity}
-                onChange={(e) => setNewQuantity(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                value={newStock}
+                onChange={(e) => setNewStock(e.target.value)}
+                title="Stock actuel"
+                placeholder="Stock"
+                className="w-full px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-center"
               />
             </div>
-            <div className="sm:col-span-2">
-              <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                Seuil alerte
-              </label>
+            <div className="col-span-3">
+              <input
+                type="number"
+                min={0}
+                value={newQtyIn}
+                onChange={(e) => setNewQtyIn(e.target.value)}
+                title="Quantité entrée"
+                placeholder="Entrée"
+                className="w-full px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-center"
+              />
+            </div>
+            <div className="col-span-3">
               <input
                 type="number"
                 min={0}
                 value={newThreshold}
                 onChange={(e) => setNewThreshold(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                title="Seuil alerte"
+                placeholder="Seuil"
+                className="w-full px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-center"
               />
             </div>
-            <div className="sm:col-span-2">
+            <div className="col-span-3 flex items-center justify-end gap-1">
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-marseille-500 hover:bg-marseille-600 text-white shadow-sm disabled:opacity-60"
+                className="p-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white disabled:opacity-50"
+                title="Valider"
               >
-                <Plus className="w-4 h-4" />
-                Ajouter
+                <Check className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onToggleAddForm(false)}
+                className="p-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 text-slate-700 dark:text-slate-200"
+                title="Annuler"
+              >
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
+          <p className="text-[10px] text-slate-500">
+            Champs : Stock actuel · Quantité entrée · Seuil alerte
+          </p>
         </form>
       )}
 
-      {/* Les 3 Tables d'Équipements (POLO, VESTE, DIVERS) */}
-      <div className="space-y-5">
-        {(["POLO", "VESTE", "DIVERS"] as const).map((category) => {
-          const catItems = grouped[category];
-          const lowCount = catItems.filter((i) => i.isLowStock).length;
-          const meta = CATEGORY_META[category];
+      {/* Tableau compact 6 colonnes fidèle à l'Excel */}
+      <div className="overflow-x-auto max-h-[75vh] overflow-y-auto">
+        <table className="w-full text-xs border-collapse">
+          <thead className="sticky top-0 z-10 bg-cyan-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+            <tr>
+              <th className="py-2 px-2 text-left border-r border-slate-200/80 dark:border-slate-700/80">
+                Type
+              </th>
+              <th className="py-2 px-2 text-left border-r border-slate-200/80 dark:border-slate-700/80">
+                Produit
+              </th>
+              <th className="py-2 px-1.5 text-center border-r border-slate-200/80 dark:border-slate-700/80 whitespace-nowrap">
+                Stock actuel
+              </th>
+              <th className="py-2 px-1.5 text-center border-r border-slate-200/80 dark:border-slate-700/80 whitespace-nowrap">
+                Entrée
+              </th>
+              <th className="py-2 px-1.5 text-center border-r border-slate-200/80 dark:border-slate-700/80 bg-emerald-100/80 dark:bg-emerald-900/40 text-emerald-900 dark:text-emerald-200 whitespace-nowrap">
+                Sortie
+              </th>
+              <th className="py-2 px-1.5 text-center whitespace-nowrap">
+                Nouveau
+              </th>
+              {canManage && <th className="py-2 px-1 w-7"></th>}
+            </tr>
+          </thead>
 
-          return (
-            <div key={category} className="glass-card rounded-2xl p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className={`text-xs font-extrabold px-2.5 py-1 rounded-lg border ${meta.badgeClass}`}
-                  >
-                    {category}
-                  </span>
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                      {meta.title} ({catItems.length})
-                    </h3>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {meta.subtitle}
-                    </p>
-                  </div>
-                </div>
-                {lowCount > 0 && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">
-                    <AlertTriangle className="w-3.5 h-3.5" />
-                    {lowCount} alerte(s) stock bas
-                  </span>
-                )}
-              </div>
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+            {items.length === 0 ? (
+              <tr>
+                <td colSpan={canManage ? 7 : 6} className="py-8 text-center text-slate-400">
+                  Aucun produit dans le catalogue.
+                </td>
+              </tr>
+            ) : (
+              CATEGORY_ORDER.map((category, catIdx) => {
+                const catItems = grouped[category];
+                if (catItems.length === 0) return null;
 
-              <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-slate-800">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 uppercase tracking-wider text-[11px]">
-                      <th className="px-4 py-2.5 font-bold">Type</th>
-                      <th className="px-3 py-2.5 font-bold text-center">Stock inventaire</th>
-                      <th className="px-3 py-2.5 font-bold text-center">Distribués</th>
-                      <th className="px-3 py-2.5 font-bold text-center">Restant</th>
-                      <th className="px-3 py-2.5 font-bold text-center">Seuil alerte</th>
-                      {canManage && <th className="px-3 py-2.5 font-bold text-right">Actions</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
-                    {catItems.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={canManage ? 6 : 5}
-                          className="px-4 py-6 text-center text-slate-400"
-                        >
-                          Aucun article dans la catégorie {category}.
-                        </td>
+                return (
+                  <React.Fragment key={category}>
+                    {catIdx > 0 && (
+                      <tr className="h-2 bg-slate-100/80 dark:bg-slate-800/60">
+                        <td colSpan={canManage ? 7 : 6}></td>
                       </tr>
-                    ) : (
-                      catItems.map((item) => {
-                        const isEditing = editingId === item.id;
-                        return (
-                          <tr
-                            key={item.id}
-                            className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
+                    )}
+                    {catItems.map((item) => {
+                      const isEditingStock =
+                        editingCell?.itemId === item.id &&
+                        editingCell.field === "quantitySinceLastInventory";
+                      const isEditingIn =
+                        editingCell?.itemId === item.id &&
+                        editingCell.field === "quantityIn";
+
+                      return (
+                        <tr
+                          key={item.id}
+                          className="group hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                        >
+                          {/* Type de produit */}
+                          <td className="py-1.5 px-2 font-semibold text-slate-700 dark:text-slate-300 border-r border-slate-100 dark:border-slate-800 whitespace-nowrap">
+                            {CATEGORY_LABEL[item.category]}
+                          </td>
+
+                          {/* Nom du produit */}
+                          <td className="py-1.5 px-2 text-slate-800 dark:text-slate-100 border-r border-slate-100 dark:border-slate-800 whitespace-nowrap">
+                            {item.type}
+                          </td>
+
+                          {/* Stock actuel (rouge clair si alerte stock bas, éditable inline au clic) */}
+                          <td
+                            className={`py-1 px-1.5 text-center border-r border-slate-100 dark:border-slate-800 tabular-nums ${
+                              item.isLowStock
+                                ? "bg-rose-100/90 text-rose-800 font-bold dark:bg-rose-500/20 dark:text-rose-300"
+                                : "text-slate-700 dark:text-slate-200"
+                            }`}
                           >
-                            <td className="px-4 py-2.5 font-semibold text-slate-900 dark:text-white">
-                              {isEditing ? (
-                                <input
-                                  type="text"
-                                  value={editType}
-                                  onChange={(e) => setEditType(e.target.value)}
-                                  className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-marseille-500 w-full max-w-[220px]"
-                                />
-                              ) : (
-                                item.type
-                              )}
-                            </td>
-                            <td className="px-3 py-2.5 text-center">
-                              {isEditing ? (
-                                <input
-                                  type="number"
-                                  min={0}
-                                  value={editQty}
-                                  onChange={(e) => setEditQty(e.target.value)}
-                                  className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-marseille-500 w-20 text-center"
-                                />
-                              ) : (
-                                <span className="font-mono font-semibold">
-                                  {item.quantitySinceLastInventory}
-                                </span>
-                              )}
-                            </td>
-                            <td className="px-3 py-2.5 text-center font-mono text-sky-600 dark:text-sky-400 font-semibold">
-                              {item.nbDistributed}
-                            </td>
-                            <td className="px-3 py-2.5 text-center">
-                              <span
-                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-mono font-bold text-[11px] ${
-                                  item.isLowStock
-                                    ? "bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30"
-                                    : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30"
+                            {isEditingStock ? (
+                              <input
+                                type="number"
+                                min={0}
+                                autoFocus
+                                value={editingCell.value}
+                                onChange={(e) =>
+                                  setEditingCell({ ...editingCell, value: e.target.value })
+                                }
+                                onBlur={commitInlineEdit}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") commitInlineEdit();
+                                  if (e.key === "Escape") setEditingCell(null);
+                                }}
+                                className="w-12 px-1 py-0.5 text-center rounded bg-white dark:bg-slate-900 border border-sky-500 text-xs outline-none"
+                              />
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={!canManage}
+                                onClick={() =>
+                                  canManage &&
+                                  setEditingCell({
+                                    itemId: item.id,
+                                    field: "quantitySinceLastInventory",
+                                    value: String(item.quantitySinceLastInventory),
+                                  })
+                                }
+                                title={canManage ? "Cliquer pour modifier le stock actuel" : undefined}
+                                className={`w-full py-0.5 rounded ${
+                                  canManage ? "hover:bg-black/5 dark:hover:bg-white/10 cursor-text" : "cursor-default"
                                 }`}
                               >
-                                {item.isLowStock && <AlertTriangle className="w-3 h-3" />}
-                                {item.stockRemaining}
-                              </span>
-                            </td>
-                            <td className="px-3 py-2.5 text-center">
-                              {isEditing ? (
-                                <input
-                                  type="number"
-                                  min={0}
-                                  value={editThreshold}
-                                  onChange={(e) => setEditThreshold(e.target.value)}
-                                  className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-marseille-500 w-20 text-center"
-                                />
+                                {item.quantitySinceLastInventory}
+                              </button>
+                            )}
+                          </td>
+
+                          {/* Quantité entrée (éditable inline au clic) */}
+                          <td className="py-1 px-1.5 text-center border-r border-slate-100 dark:border-slate-800 tabular-nums text-slate-600 dark:text-slate-300">
+                            {isEditingIn ? (
+                              <input
+                                type="number"
+                                min={0}
+                                autoFocus
+                                value={editingCell.value}
+                                onChange={(e) =>
+                                  setEditingCell({ ...editingCell, value: e.target.value })
+                                }
+                                onBlur={commitInlineEdit}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") commitInlineEdit();
+                                  if (e.key === "Escape") setEditingCell(null);
+                                }}
+                                className="w-12 px-1 py-0.5 text-center rounded bg-white dark:bg-slate-900 border border-sky-500 text-xs outline-none"
+                              />
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={!canManage}
+                                onClick={() =>
+                                  canManage &&
+                                  setEditingCell({
+                                    itemId: item.id,
+                                    field: "quantityIn",
+                                    value: String(item.quantityIn),
+                                  })
+                                }
+                                title={canManage ? "Cliquer pour saisir une entrée de stock" : undefined}
+                                className={`w-full py-0.5 rounded ${
+                                  canManage ? "hover:bg-black/5 dark:hover:bg-white/10 cursor-text" : "cursor-default"
+                                }`}
+                              >
+                                {item.quantityIn > 0 ? item.quantityIn : ""}
+                              </button>
+                            )}
+                          </td>
+
+                          {/* Quantité sortie (colonne verte calculée en direct sur la saison) */}
+                          <td className="py-1.5 px-1.5 text-center border-r border-slate-100 dark:border-slate-800 bg-emerald-100/80 dark:bg-emerald-500/20 text-emerald-950 dark:text-emerald-200 font-bold tabular-nums">
+                            {item.nbDistributed}
+                          </td>
+
+                          {/* Nouveau stock = Stock actuel + Entrée - Sortie */}
+                          <td
+                            className={`py-1.5 px-1.5 text-center font-bold tabular-nums ${
+                              item.stockRemaining <= 0
+                                ? "text-rose-600 dark:text-rose-400"
+                                : item.isLowStock
+                                ? "text-amber-600 dark:text-amber-400"
+                                : "text-slate-900 dark:text-white"
+                            }`}
+                          >
+                            {item.stockRemaining}
+                          </td>
+
+                          {/* Suppression protégée (DELETE IF NEVER USED) */}
+                          {canManage && (
+                            <td className="py-1 px-1 text-center">
+                              {item.canDelete ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDelete(item)}
+                                  title="Supprimer ce produit (jamais utilisé)"
+                                  className="p-1 rounded text-slate-300 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 opacity-0 group-hover:opacity-100 transition-opacity"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
                               ) : (
-                                <span className="font-mono text-slate-500 dark:text-slate-400">
-                                  {item.threshold}
+                                <span
+                                  title={`Protégé : utilisé par ${item.usageCount} fiche(s) adhérent`}
+                                  className="inline-flex p-1 text-slate-300 dark:text-slate-600"
+                                >
+                                  <Lock className="w-3 h-3" />
                                 </span>
                               )}
                             </td>
-                            {canManage && (
-                              <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                                {isEditing ? (
-                                  <div className="inline-flex items-center gap-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => handleSaveEdit(item.id)}
-                                      className="p-1.5 rounded-lg bg-emerald-500 text-white hover:bg-emerald-600"
-                                      title="Enregistrer"
-                                    >
-                                      <Check className="w-3.5 h-3.5" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setEditingId(null)}
-                                      className="p-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
-                                      title="Annuler"
-                                    >
-                                      <X className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <div className="inline-flex items-center gap-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => startEdit(item)}
-                                      className="p-1.5 rounded-lg text-slate-500 hover:text-marseille-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                                      title="Modifier le stock / seuil"
-                                    >
-                                      <Edit3 className="w-4 h-4" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={!item.canDelete}
-                                      onClick={() => handleDelete(item)}
-                                      className={`p-1.5 rounded-lg transition-colors ${
-                                        item.canDelete
-                                          ? "text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                                          : "text-slate-300 dark:text-slate-600 cursor-not-allowed"
-                                      }`}
-                                      title={
-                                        item.canDelete
-                                          ? "Supprimer cet article (jamais utilisé)"
-                                          : `Suppression bloquée : référencé par ${item.usageCount} fiche(s) membre`
-                                      }
-                                    >
-                                      {item.canDelete ? (
-                                        <Trash2 className="w-4 h-4" />
-                                      ) : (
-                                        <Lock className="w-4 h-4" />
-                                      )}
-                                    </button>
-                                  </div>
-                                )}
-                              </td>
-                            )}
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          );
-        })}
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </React.Fragment>
+                );
+              })
+            )}
+          </tbody>
+        </table>
       </div>
     </div>
   );
