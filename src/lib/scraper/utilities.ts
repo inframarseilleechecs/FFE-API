@@ -43,18 +43,44 @@ export function stripTagsFast(str: string): string {
 
 export function decodeHTMLEntities(text: string): string {
   if (!text) return "";
-  var entities: Record<string, string> = {
-    '&nbsp;': ' ',
-    '&amp;': '&',
-    '&#39;': "'",
-    '&quot;': '"',
-    '&eacute;': 'é',
-    '&egrave;': 'è',
-    '&agrave;': 'à',
-    '&ccedil;': 'ç',
-    '&Eacute;': 'É'
+
+  const entities: Record<string, string> = {
+    "&nbsp;": " ",
+    "&amp;": "&",
+    "&#39;": "'",
+    "&apos;": "'",
+    "&quot;": '"',
+    "&eacute;": "é",
+    "&egrave;": "è",
+    "&ecirc;": "ê",
+    "&euml;": "ë",
+    "&agrave;": "à",
+    "&acirc;": "â",
+    "&ocirc;": "ô",
+    "&ouml;": "ö",
+    "&ucirc;": "û",
+    "&uuml;": "ü",
+    "&icirc;": "î",
+    "&iuml;": "ï",
+    "&ccedil;": "ç",
+    "&Eacute;": "É",
+    "&Egrave;": "È",
+    "&Agrave;": "À",
+    "&Ocirc;": "Ô",
+    "&Ccedil;": "Ç",
   };
-  return text.replace(/&[a-zA-Z0-9#]+;/g, m => entities[m] || m);
+
+  return text.replace(/&#x([0-9a-fA-F]+);|&#(\d+);|&[a-zA-Z0-9]+;/g, (match, hex, dec) => {
+    if (hex) {
+      const codePoint = parseInt(hex, 16);
+      return Number.isFinite(codePoint) ? String.fromCodePoint(codePoint) : match;
+    }
+    if (dec) {
+      const codePoint = parseInt(dec, 10);
+      return Number.isFinite(codePoint) ? String.fromCodePoint(codePoint) : match;
+    }
+    return entities[match] ?? match;
+  });
 }
 
 export function buildSearchVariantes(input: string): string[] {

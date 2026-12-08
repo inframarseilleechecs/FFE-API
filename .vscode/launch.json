@@ -4,26 +4,12 @@
     {
       "type": "node",
       "request": "launch",
-      "name": "Debug Vitest (fichier courant - Offline)",
+      "name": "00 - test_ALL",
       "runtimeExecutable": "npx",
       "runtimeArgs": [
         "vitest",
         "run",
-        "${file}"
-      ],
-      "cwd": "${workspaceFolder}",
-      "console": "integratedTerminal",
-      "internalConsoleOptions": "neverOpen"
-    },
-    {
-      "type": "node",
-      "request": "launch",
-      "name": "Debug Vitest (fichier courant - Live)",
-      "runtimeExecutable": "npx",
-      "runtimeArgs": [
-        "vitest",
-        "run",
-        "${file}"
+        "src/lib/scraper/__tests__/00-test_ALL.test.ts"
       ],
       "env": {
         "RUN_LIVE_TESTS": "true"
@@ -35,12 +21,97 @@
     {
       "type": "node",
       "request": "launch",
-      "name": "Debug test_ALL (Live)",
+      "name": "01 - test_NOMINAL",
       "runtimeExecutable": "npx",
       "runtimeArgs": [
         "vitest",
         "run",
-        "src/lib/scraper/__tests__/test_ALL.test.ts"
+        "src/lib/scraper/__tests__/01-test_NOMINAL.test.ts"
+      ],
+      "env": {
+        "RUN_LIVE_TESTS": "true"
+      },
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "internalConsoleOptions": "neverOpen"
+    },
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "02 - test_NOMINAL_CLUB",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vitest",
+        "run",
+        "src/lib/scraper/__tests__/02-test_NOMINAL_CLUB.test.ts"
+      ],
+      "env": {
+        "RUN_LIVE_TESTS": "true"
+      },
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "internalConsoleOptions": "neverOpen"
+    },
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "03 - test_FETCH_COMPARE",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vitest",
+        "run",
+        "src/lib/scraper/__tests__/03-test_FETCH_COMPARE.test.ts"
+      ],
+      "env": {
+        "RUN_LIVE_TESTS": "true"
+      },
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "internalConsoleOptions": "neverOpen"
+    },
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "04 - test_CLUB_JOUEURS",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vitest",
+        "run",
+        "src/lib/scraper/__tests__/04-test_CLUB_JOUEURS.test.ts"
+      ],
+      "env": {
+        "RUN_LIVE_TESTS": "true"
+      },
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "internalConsoleOptions": "neverOpen"
+    },
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "05 - test_HTML_STRUCTURE",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vitest",
+        "run",
+        "src/lib/scraper/__tests__/05-test_HTML_STRUCTURE.test.ts"
+      ],
+      "env": {
+        "RUN_LIVE_TESTS": "true"
+      },
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "internalConsoleOptions": "neverOpen"
+    },
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "06 - test_SENTINEL",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vitest",
+        "run",
+        "src/lib/scraper/__tests__/06-test_SENTINEL.test.ts"
       ],
       "env": {
         "RUN_LIVE_TESTS": "true"

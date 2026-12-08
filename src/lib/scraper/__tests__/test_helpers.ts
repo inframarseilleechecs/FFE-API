@@ -20,6 +20,8 @@ export const shouldRunLive = process.env.RUN_LIVE_TESTS === "true";
 /*************************************************************
  * TEST RUNNER (portage depuis API_FFE_TESTS.gs)
  *************************************************************/
+const RED = "\x1b[31m";
+const RESET = "\x1b[0m";
 
 export interface TestCaseConfig {
   desc: string;
@@ -105,18 +107,19 @@ export const TestRunner = {
       this.globalSuccess++;
     }
 
-    console.log(
+    const statusLine =
       "STATUS  : " +
-        (ok ? "OK" : "KO") +
-        " (" +
-        this.success +
-        "/" +
-        this.total +
-        ")" +
-        " [" +
-        elapsed +
-        " ms]"
-    );
+      (ok ? "OK" : "KO") +
+      " (" +
+      this.success +
+      "/" +
+      this.total +
+      ")" +
+      " [" +
+      elapsed +
+      " ms]";
+
+    console.log(ok ? statusLine : `${RED}${statusLine}${RESET}`);
     console.log("------------------------------------");
     return ok;
   },
@@ -220,8 +223,8 @@ export async function test_NOMINAL(): Promise<void> {
     await TestRunner.run({
       desc: "Homonymes Louis Martin",
       nom: "MARTIN",
-      prenom: "Louis",
-      expected: "Homonymes (4)",
+      prenom: "Pierre",
+      expected: "Homonymes (3)",
       fn: (t) => RECHERCHE_FFE_NOMINAL(t.nom || "", t.prenom || ""),
       validator: validateContains,
     });
