@@ -1,33 +1,37 @@
-import { STRING_STRICT_COMPARE } from "./config";
-
 /*************************************************************
  * UTILITAIRES
  *************************************************************/
-export function removeAccents(str: string): string {
-  return str
-    ? str.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    : "";
+export function removeAccents(str: string | null | undefined): string {
+  if (!str) return "";
+  return String(str)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
 }
 
-export function normalizeForMatch(str: string): string {
+export function normalizeForMatch(str: string | null | undefined): string {
   if (!str) return "";
-  return removeAccents(str)
+  return removeAccents(String(str))
     .toLowerCase()
     .replace(/-/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
-export function stripTags(str: string): string {
-   if (!str) return "";
-  return str.replace(/<[^>]+>/g, "");
+export function stripTags(str: string | null | undefined): string {
+  if (!str) return "";
+  return String(str).replace(/<[^>]+>/g, "");
 }
 
-export function stripTagsFast(str: string): string {
+/**
+ * Élimine rapidement les balises HTML sans faire d'allocations de regex massives.
+ */
+export function stripTagsFast(str: string | null | undefined): string {
+  if (!str) return "";
+  const input = String(str);
   let result = "";
   let inside = false;
-  for (let i = 0; i < str.length; i++) {
-    const c = str[i];
+  for (let i = 0; i < input.length; i++) {
+    const c = input[i];
     if (c === "<") {
       inside = true;
       continue;
@@ -41,9 +45,9 @@ export function stripTagsFast(str: string): string {
   return result;
 }
 
-export function decodeHTMLEntities(text: string): string {
+export function decodeHTMLEntities(text: string | null | undefined): string {
   if (!text) return "";
-
+  const input = String(text);
   const entities: Record<string, string> = {
     "&nbsp;": " ",
     "&amp;": "&",
@@ -52,58 +56,60 @@ export function decodeHTMLEntities(text: string): string {
     "&quot;": '"',
     "&eacute;": "é",
     "&egrave;": "è",
-    "&ecirc;": "ê",
-    "&euml;": "ë",
     "&agrave;": "à",
-    "&acirc;": "â",
-    "&ocirc;": "ô",
-    "&ouml;": "ö",
-    "&ucirc;": "û",
-    "&uuml;": "ü",
-    "&icirc;": "î",
-    "&iuml;": "ï",
     "&ccedil;": "ç",
+    "&ecirc;": "ê",
     "&Eacute;": "É",
     "&Egrave;": "È",
     "&Agrave;": "À",
-    "&Ocirc;": "Ô",
     "&Ccedil;": "Ç",
+    "&ocirc;": "ô",
+    "&icirc;": "î",
+    "&ugrave;": "ù",
+    "&ucirc;": "û",
+    "&iuml;": "ï",
+    "&euml;": "ë",
   };
 
-  return text.replace(/&#x([0-9a-fA-F]+);|&#(\d+);|&[a-zA-Z0-9]+;/g, (match, hex, dec) => {
-    if (hex) {
-      const codePoint = parseInt(hex, 16);
-      return Number.isFinite(codePoint) ? String.fromCodePoint(codePoint) : match;
+  return input.replace(/&[a-zA-Z0-9#]+;/g, (match) => {
+    if (entities[match]) return entities[match];
+    // Décodage décimal &#233;
+    if (match.startsWith("&#") && !match.startsWith("&#x")) {
+      const code = parseInt(match.slice(2, -1), 10);
+      if (!isNaN(code)) return String.fromCharCode(code);
     }
-    if (dec) {
-      const codePoint = parseInt(dec, 10);
-      return Number.isFinite(codePoint) ? String.fromCodePoint(codePoint) : match;
+    // Décodage hexadécimal &#xE9;
+    if (match.startsWith("&#x") || match.startsWith("&#X")) {
+      const code = parseInt(match.slice(3, -1), 16);
+      if (!isNaN(code)) return String.fromCharCode(code);
     }
-    return entities[match] ?? match;
+    return match;
   });
-}
 
-export function buildSearchVariantes(input: string): string[] {
+export function buildSearchVariantes(input: string | null | undefined, strict = STRING_STRICT_COMPARE): string[] {
+  if (!input) return [];
+  const raw = String(input).trim();
+  if (!raw) return [];
 
-  if (STRING_STRICT_COMPARE) {
+  if (strict) {
     // 🔒 mode strict → aucune transformation
-    return [String(input)];
+    return [raw];
   }
 
   // 🔓 mode tolérant
-  const normalized = removeAccents(String(input).trim().toUpperCase());
+  const normalized = removeAccents(raw).toUpperCase();
+  const variantes: string[] = [normalized];
 
-  const variantes = [normalized];
-
-  // espace → tiret
+  // variante espace -> tiret
   if (normalized.includes(" ")) {
     variantes.push(normalized.replace(/\s+/g, "-"));
   }
 
-  // tiret → espace
+  // variante tiret -> espace
   if (normalized.includes("-")) {
     variantes.push(normalized.replace(/-/g, " "));
   }
 
-  return variantes;
+  // déduplication
+  return Array.from(new Set(variantes));
 }

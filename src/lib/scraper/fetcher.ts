@@ -7,6 +7,7 @@ import {
   WITH_FIDE
 } from "./config";
 import { Club, ClubConstructor, ClubInstance, JoueurInstance } from "./model";
+import { buildSearchVariantes, removeAccents } from "./normalization";
 import {
   extractTotalPages,
   FfeHttpRequestOptions,
@@ -14,7 +15,7 @@ import {
   parseFFEHtml,
   setBenchmarkFetchUrl
 } from "./parser";
-import { buildSearchVariantes, decodeHTMLEntities, removeAccents, stripTags } from "./utilities";
+import { decodeHTMLEntities, stripTags } from "./utilities";
 
 const ClubCtor = Club as unknown as ClubConstructor;
 
@@ -60,6 +61,20 @@ function buildBody(payload?: Record<string, string> | string): BodyInit | undefi
   return params.toString();
 }
 
+function detectResponseCharset(buffer: ArrayBuffer, contentType: string): string {
+  const headerCharset = contentType.match(/charset=([^\s;]+)/i)?.[1];
+  const metaCharset = !headerCharset
+    ? new TextDecoder("latin1")
+        .decode(buffer.slice(0, 2048))
+        .match(/<meta[^>]+charset=["']?\s*([^"'\s/>]+)/i)?.[1]
+    : undefined;
+
+  return (headerCharset || metaCharset || "utf-8")
+    .trim()
+    .toLowerCase()
+    .replace(/^["']|["']$/g, "");
+}
+
 async function executeSingleHttp(url: string, options?: FfeHttpRequestOptions): Promise<FfeHttpResponse> {
   const method = (options?.method || "get").toUpperCase();
   const headers: Record<string, string> = {
@@ -78,12 +93,14 @@ async function executeSingleHttp(url: string, options?: FfeHttpRequestOptions): 
   });
 
   const statusCode = response.status;
+  const contentType = response.headers.get("content-type") || "";
   const buffer = await response.arrayBuffer();
+  const detectedCharset = detectResponseCharset(buffer, contentType);
 
   return {
     getResponseCode: () => statusCode,
     getContentText: (encoding?: string) => {
-      const normalizedEncoding = encoding || "iso-8859-1";
+      const normalizedEncoding = encoding || detectedCharset;
       try {
         return new TextDecoder(normalizedEncoding).decode(buffer);
       } catch {

@@ -6,7 +6,7 @@ import {
   resolveClubCodesFromInput
 } from "./fetcher";
 import { ClubInstance, JoueurInstance } from "./model";
-import { normalizeForMatch } from "./utilities";
+import { normalizeForMatch } from "./normalization";
 
 export interface FfeRechercheJoueursResult {
   joueurs?: JoueurInstance[];
