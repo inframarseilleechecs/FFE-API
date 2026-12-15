@@ -1,22 +1,6 @@
 /*************************************************************
  * UTILITAIRES
  *************************************************************/
-export function removeAccents(str: string | null | undefined): string {
-  if (!str) return "";
-  return String(str)
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
-}
-
-export function normalizeForMatch(str: string | null | undefined): string {
-  if (!str) return "";
-  return removeAccents(String(str))
-    .toLowerCase()
-    .replace(/-/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 export function stripTags(str: string | null | undefined): string {
   if (!str) return "";
   return String(str).replace(/<[^>]+>/g, "");
@@ -45,6 +29,9 @@ export function stripTagsFast(str: string | null | undefined): string {
   return result;
 }
 
+/**
+ * Décode les entités HTML standard rencontrées sur les pages FFE.
+ */
 export function decodeHTMLEntities(text: string | null | undefined): string {
   if (!text) return "";
   const input = String(text);
@@ -85,31 +72,4 @@ export function decodeHTMLEntities(text: string | null | undefined): string {
     }
     return match;
   });
-
-export function buildSearchVariantes(input: string | null | undefined, strict = STRING_STRICT_COMPARE): string[] {
-  if (!input) return [];
-  const raw = String(input).trim();
-  if (!raw) return [];
-
-  if (strict) {
-    // 🔒 mode strict → aucune transformation
-    return [raw];
-  }
-
-  // 🔓 mode tolérant
-  const normalized = removeAccents(raw).toUpperCase();
-  const variantes: string[] = [normalized];
-
-  // variante espace -> tiret
-  if (normalized.includes(" ")) {
-    variantes.push(normalized.replace(/\s+/g, "-"));
-  }
-
-  // variante tiret -> espace
-  if (normalized.includes("-")) {
-    variantes.push(normalized.replace(/-/g, " "));
-  }
-
-  // déduplication
-  return Array.from(new Set(variantes));
 }

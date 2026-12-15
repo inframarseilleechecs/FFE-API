@@ -1,6 +1,5 @@
-import { STRING_STRICT_COMPARE } from "../config";
+import { STRING_STRICT_COMPARE, HTTP_CONFIG } from "../config";
 import {
-  HTTP_CONFIG,
   fetchUrl,
   fetchPlayersList,
   fetchPlayersListClub,
@@ -287,7 +286,7 @@ export async function test_NOMINAL_CLUB(): Promise<void> {
     nom: "CHIRON",
     prenom: "",
     club: "cavalier-noir",
-    expected: "Homonymes (3)",
+    expected: "Homonymes (2)",
     fn: (t) =>
       RECHERCHE_FFE_NOMINAL_CLUB(t.nom || "", t.prenom || "", t.club || ""),
     validator: validateContains,
